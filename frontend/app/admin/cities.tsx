@@ -163,7 +163,7 @@ export default function CitiesScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: BG }}>
-      <StatusBar barStyle="light-content" backgroundColor={PRIMARY} />
+      <StatusBar barStyle="light-content" />
       <AdminHeader title="Cities / Service Areas" onMenuPress={() => setDrawerOpen(true)} />
 
       {/* Search */}

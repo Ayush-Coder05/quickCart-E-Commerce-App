@@ -20,9 +20,12 @@ export default function LoginScreen() {
   };
 
   const handleLogin = async () => {
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanPassword = password.trim();
+
     // Validate - email required + valid format, password required
-    const emailError    = validateEmail(email);
-    const passwordError = validatePassword(password);
+    const emailError    = validateEmail(cleanEmail);
+    const passwordError = validatePassword(cleanPassword);
 
     const nextErrors: AuthErrors = { email: emailError, password: passwordError };
     setErrors(nextErrors);
@@ -32,7 +35,7 @@ export default function LoginScreen() {
 
     try {
       setLoading(true);
-      const user = await loginUserWithEmail(email.trim(), password);
+      const user = await loginUserWithEmail(cleanEmail, cleanPassword);
       if (user.role === "admin") {
         router.replace(ROUTES.adminDashboard);
       } else {

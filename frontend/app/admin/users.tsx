@@ -180,7 +180,7 @@ export default function UsersScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: BG }}>
-      <StatusBar barStyle="light-content" backgroundColor={PRIMARY} />
+      <StatusBar barStyle="light-content" />
       <AdminHeader title="Users" onMenuPress={() => setDrawerOpen(true)} />
 
       {/* Search */}

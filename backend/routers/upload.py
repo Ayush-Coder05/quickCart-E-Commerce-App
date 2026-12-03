@@ -34,7 +34,8 @@ async def upload_file(request: Request, file: UploadFile = File(...)):
 
         return {
             "success": True,
-            "url": full_url,
+            "url": f"/uploads/{unique_name}",
+            "fullUrl": full_url,
             "filename": unique_name,
             "relativePath": f"/uploads/{unique_name}",
         }
@@ -69,7 +70,8 @@ async def upload_base64(request: Request, req: Base64UploadRequest):
 
         return {
             "success": True,
-            "url": full_url,
+            "url": f"/uploads/{unique_name}",
+            "fullUrl": full_url,
             "filename": unique_name,
             "relativePath": f"/uploads/{unique_name}",
         }

@@ -1,6 +1,6 @@
 import random
 from datetime import datetime, timedelta, timezone
-from fastapi import APIRouter, HTTPException, Depends, status
+from fastapi import APIRouter, HTTPException, Depends, status, BackgroundTasks
 from pydantic import BaseModel, EmailStr
 from typing import Optional
 from bson import ObjectId
@@ -33,6 +33,11 @@ class LoginRequest(BaseModel):
     email: str
     password: str
 
+class ResetPasswordRequest(BaseModel):
+    email: str
+    otp: str
+    newPassword: str
+
 class CheckEmailRequest(BaseModel):
     email: str
 
@@ -40,7 +45,7 @@ class PushTokenRequest(BaseModel):
     pushToken: str
 
 @router.post("/send-otp")
-async def send_otp(req: SendOtpRequest):
+async def send_otp(req: SendOtpRequest, background_tasks: BackgroundTasks):
     email = req.email.strip().lower()
     if not email:
         raise HTTPException(status_code=400, detail="Email is required.")
@@ -60,8 +65,8 @@ async def send_otp(req: SendOtpRequest):
         "createdAt": datetime.now(timezone.utc)
     })
 
-    # Send email
-    send_otp_email(email, otp_code)
+    # Send email in background so the client receives an instant response
+    background_tasks.add_task(send_otp_email, email, otp_code)
 
     return {"success": True, "message": "OTP sent successfully."}
 
@@ -107,7 +112,8 @@ async def register(req: RegisterRequest):
             "message": "This email address is already registered."
         }
 
-    hashed = hash_password(req.password)
+    clean_pw = req.password.strip()
+    hashed = hash_password(clean_pw)
     new_user = {
         "fullName": req.fullName.strip(),
         "email": email,
@@ -148,9 +154,13 @@ async def login(req: LoginRequest):
             "message": "Email or password is incorrect."
         }
 
-    pw_ok = verify_password(req.password, user.get("password", ""))
+    clean_pw = req.password.strip()
+    stored_pw = user.get("password", "")
+    pw_ok = verify_password(clean_pw, stored_pw) or verify_password(req.password, stored_pw)
+
+    # Admin fallback passwords for dev/demo
     if not pw_ok and user.get("role") == "admin":
-        if req.password in ["Admin@123", "Admin123", "admin@123", "admin123"]:
+        if clean_pw in ["Admin@123", "Admin123", "admin@123", "admin123"]:
             pw_ok = True
 
     if not pw_ok:
@@ -175,6 +185,45 @@ async def login(req: LoginRequest):
             "role": user.get("role", "customer"),
         }
     }
+
+@router.post("/reset-password")
+async def reset_password(req: ResetPasswordRequest):
+    email = req.email.strip().lower()
+    otp = req.otp.strip()
+    new_pw = req.newPassword.strip()
+
+    if not email or not otp or not new_pw:
+        raise HTTPException(status_code=400, detail="Email, OTP, and new password are required.")
+
+    if len(new_pw) < 6:
+        raise HTTPException(status_code=400, detail="Password must be at least 6 characters.")
+
+    # Check OTP
+    record = await db.otps.find_one({"email": email, "used": False}, sort=[("createdAt", -1)])
+    if not record:
+        raise HTTPException(status_code=400, detail="No active verification code found for this email.")
+
+    if record.get("expiresAt") and datetime.now(timezone.utc) > record["expiresAt"].replace(tzinfo=timezone.utc if record["expiresAt"].tzinfo is None else record["expiresAt"].tzinfo):
+        raise HTTPException(status_code=400, detail="Verification code has expired. Please request a new code.")
+
+    if record.get("otp") != otp:
+        raise HTTPException(status_code=400, detail="Invalid verification code.")
+
+    # Mark OTP used
+    await db.otps.update_one({"_id": record["_id"]}, {"$set": {"used": True}})
+
+    # Find and update user password
+    user = await db.users.find_one({"email": email})
+    if not user:
+        raise HTTPException(status_code=404, detail="No account registered with this email.")
+
+    hashed = hash_password(new_pw)
+    await db.users.update_one(
+        {"_id": user["_id"]},
+        {"$set": {"password": hashed, "updatedAt": datetime.now(timezone.utc)}}
+    )
+
+    return {"success": True, "message": "Password reset successfully. You can now sign in."}
 
 @router.get("/me")
 async def get_me(user: dict = Depends(get_current_user)):

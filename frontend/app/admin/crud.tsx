@@ -23,7 +23,7 @@ export default function CrudScreen() {
 
   return (
     <View style={styles.screen}>
-      <StatusBar barStyle="light-content" backgroundColor={PRIMARY} />
+      <StatusBar barStyle="light-content" />
       <AdminHeader title="CRUD Operations" onMenuPress={() => setDrawerOpen(true)} />
 
       <ScrollView contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 20 }]}>

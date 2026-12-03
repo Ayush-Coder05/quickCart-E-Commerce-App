@@ -5,14 +5,13 @@ import { AuthButton } from "../components/auth/AuthButton";
 import { AuthCard } from "../components/auth/AuthCard";
 import { AuthField } from "../components/auth/AuthField";
 import { OtpInput } from "../components/auth/OtpInput";
-import { OtpTimer } from "../components/auth/OtpTimer";
 import { registerUserWithEmail } from "../utils/auth";
 import { callSendOtp, callVerifyOtp } from "../utils/otpService";
 import { registrationStore } from "../utils/registrationStore";
 import { ROUTES } from "../utils/routes";
 import { validateOtp } from "../utils/validation";
 
-const RESEND_COOLDOWN_SECONDS = 60;
+const RESEND_COOLDOWN_SECONDS = 30;
 
 export default function OtpVerificationScreen() {
   const params = useLocalSearchParams();
@@ -30,7 +29,6 @@ export default function OtpVerificationScreen() {
   const [otp, setOtp]               = useState("");
   const [otpError, setOtpError]     = useState("");
   const [otpResetKey, setOtpResetKey] = useState(0);
-  const [otpTimerKey, setOtpTimerKey] = useState(0);
 
   const [verifying, setVerifying]   = useState(false);
   const [resending, setResending]   = useState(false);
@@ -163,7 +161,6 @@ export default function OtpVerificationScreen() {
       setOtpError("");
       setOtp("");
       setOtpResetKey((k) => k + 1);
-      setOtpTimerKey((k) => k + 1);
 
       await callSendOtp(email);
 
@@ -208,12 +205,6 @@ export default function OtpVerificationScreen() {
         onChange={(val) => { setOtp(val); if (otpError) setOtpError(""); }}
         error={otpError}
         resetKey={otpResetKey}
-      />
-
-      <OtpTimer
-        seconds={30}
-        onResend={canResend ? handleResend : undefined}
-        resetKey={otpTimerKey}
       />
 
       {/* Password field if not previously provided or lost on refresh */}

@@ -136,7 +136,7 @@ export default function OrdersScreen() {
 
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
-      <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
+      <StatusBar barStyle="dark-content" />
       <View style={styles.header}>
         <Text style={styles.title}>Orders</Text>
         <Text style={styles.subtitle}>Track current and previous purchases.</Text>

@@ -5,6 +5,7 @@ import {
   TextInput,
   View,
   Platform,
+  type TextInputInstance,
 } from "react-native";
 import Animated, {
   useSharedValue,
@@ -41,7 +42,7 @@ function OtpCell({
   value: string;
   isFocused: boolean;
   hasError: boolean;
-  inputRef: (el: TextInput | null) => void;
+  inputRef: (el: TextInputInstance | null) => void;
   onChangeText: (val: string) => void;
   onKeyPress: (key: string) => void;
   onFocus: () => void;
@@ -98,7 +99,7 @@ function OtpCell({
 export function OtpInput({ onComplete, onChange, error, resetKey }: OtpInputProps) {
   const [digits, setDigits]           = useState<string[]>(Array(CELL_COUNT).fill(""));
   const [focusedIndex, setFocusedIndex] = useState<number | null>(null);
-  const inputsRef                     = useRef<(TextInput | null)[]>([]);
+  const inputsRef                     = useRef<(TextInputInstance | null)[]>([]);
 
   // Shake row on error
   const shakeX   = useSharedValue(0);

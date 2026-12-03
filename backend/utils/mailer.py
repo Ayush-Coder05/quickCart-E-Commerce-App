@@ -3,22 +3,22 @@ import smtplib
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 
-SMTP_USER = os.getenv("SMTP_USER", "")
-SMTP_PASS = os.getenv("SMTP_PASS", "")
-
 def send_otp_email(to_email: str, otp: str):
     """Send verification OTP email using Gmail SMTP with dev console fallback."""
     print(f"\n==========================================")
     print(f"📧 [QUICKCART OTP] Code for {to_email}: {otp}")
-    print(f"==========================================\n")
+    print(f"==========================================\n", flush=True)
 
-    if not SMTP_USER or not SMTP_PASS:
+    smtp_user = os.getenv("SMTP_USER", "")
+    smtp_pass = os.getenv("SMTP_PASS", "")
+
+    if not smtp_user or not smtp_pass:
         return True
 
     try:
         msg = MIMEMultipart("alternative")
         msg["Subject"] = f"{otp} is your QuickCart verification code"
-        msg["From"] = f"QuickCart <{SMTP_USER}>"
+        msg["From"] = f"QuickCart <{smtp_user}>"
         msg["To"] = to_email
 
         html = f"""
@@ -33,12 +33,19 @@ def send_otp_email(to_email: str, otp: str):
         """
         msg.attach(MIMEText(html, "html"))
 
-        with smtplib.SMTP("smtp.gmail.com", 587) as server:
-            server.starttls()
-            server.login(SMTP_USER, SMTP_PASS)
-            server.sendmail(SMTP_USER, to_email, msg.as_string())
+        # Fast direct SSL connection on port 465
+        try:
+            with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=6) as server:
+                server.login(smtp_user, smtp_pass)
+                server.sendmail(smtp_user, to_email, msg.as_string())
+        except Exception as ssl_err:
+            # Fallback to port 587 STARTTLS if 465 is blocked
+            with smtplib.SMTP("smtp.gmail.com", 587, timeout=6) as server:
+                server.starttls()
+                server.login(smtp_user, smtp_pass)
+                server.sendmail(smtp_user, to_email, msg.as_string())
         
         return True
     except Exception as e:
-        print(f"⚠️ SMTP error (OTP printed above for dev): {e}")
+        print(f"⚠️ SMTP error (OTP printed above for dev): {e}", flush=True)
         return True

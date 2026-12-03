@@ -27,6 +27,8 @@ import {
   Text,
   TextInput,
   View,
+  type TextInputInstance,
+  type ScrollViewInstance,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { router, useLocalSearchParams } from "expo-router";
@@ -92,7 +94,7 @@ interface FieldProps {
   multiline?:      boolean;
   returnKeyType?:  "next" | "done" | "default";
   onSubmitEditing?: () => void;
-  inputRef?:       React.RefObject<TextInput | null>;
+  inputRef?:       React.RefObject<TextInputInstance | null>;
   blurOnSubmit?:   boolean;
 }
 
@@ -167,16 +169,16 @@ export default function AddressScreen() {
     isDefault:     false,
   });
 
-  const scrollRef    = useRef<ScrollView>(null);
+  const scrollRef    = useRef<ScrollViewInstance>(null);
   // Input refs for Next-key focus chain
-  const refStreet    = useRef<TextInput>(null);
-  const refLandmark  = useRef<TextInput>(null);
-  const refCity      = useRef<TextInput>(null);
-  const refState     = useRef<TextInput>(null);
-  const refPostal    = useRef<TextInput>(null);
-  const refRecipient = useRef<TextInput>(null);
-  const refPhone     = useRef<TextInput>(null);
-  const refNotes     = useRef<TextInput>(null);
+  const refStreet = useRef<TextInputInstance>(null);
+  const refLandmark = useRef<TextInputInstance>(null);
+  const refCity = useRef<TextInputInstance>(null);
+  const refState = useRef<TextInputInstance>(null);
+  const refPostal = useRef<TextInputInstance>(null);
+  const refRecipient = useRef<TextInputInstance>(null);
+  const refPhone = useRef<TextInputInstance>(null);
+  const refNotes = useRef<TextInputInstance>(null);
 
   // ── Helpers ────────────────────────────────────────────────────────────────
 
@@ -320,7 +322,7 @@ export default function AddressScreen() {
       behavior={Platform.OS === "ios" ? "padding" : "height"}
       keyboardVerticalOffset={Platform.OS === "ios" ? insets.top : 0}
     >
-      <StatusBar barStyle="dark-content" backgroundColor={BG} />
+      <StatusBar barStyle="dark-content" />
 
       {/* ── Header — always fixed above keyboard ───────────────────────── */}
       <View

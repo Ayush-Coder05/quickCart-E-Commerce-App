@@ -19,7 +19,8 @@
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "softwareKeyboardLayoutMode": "resize"
+      "softwareKeyboardLayoutMode": "resize",
+      "usesCleartextTraffic": true
     },
     "web": {
       "output": "static",
@@ -46,7 +47,8 @@
         {
           "android": {
             "newArchEnabled": true,
-            "edgeToEdgeEnabled": true
+            "edgeToEdgeEnabled": true,
+            "usesCleartextTraffic": true
           },
           "ios": {
             "newArchEnabled": true

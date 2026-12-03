@@ -70,11 +70,16 @@ function ImageFieldEditor({
 }) {
   const [uploading, setUploading] = useState(false);
   const [showUrlInput, setShowUrlInput] = useState(false);
+  const [localPreview, setLocalPreview] = useState<string | null>(null);
 
-  // Normalize display uri for Unsplash, uploads, and local/remote URLs
+  // Normalize display uri for local preview, Unsplash, uploads, and remote URLs
   const displayUri = useMemo(() => {
+    if (localPreview) return localPreview;
     if (!value) return "";
     const trimmed = String(value).trim();
+    if (trimmed.startsWith("data:image/") || trimmed.startsWith("file://") || trimmed.startsWith("content://")) {
+      return trimmed;
+    }
     if (trimmed.startsWith("/photo-") || trimmed.startsWith("photo-")) {
       return `https://images.unsplash.com/${trimmed.replace(/^\//, "")}`;
     }
@@ -84,8 +89,12 @@ function ImageFieldEditor({
     if (trimmed.startsWith("/uploads/")) {
       return `${API_BASE_URL}${trimmed}`;
     }
+    if (trimmed.includes(":5000/uploads/")) {
+      const path = trimmed.substring(trimmed.indexOf("/uploads/"));
+      return `${API_BASE_URL}${path}`;
+    }
     return trimmed;
-  }, [value]);
+  }, [value, localPreview]);
 
   const handlePickFromGallery = async () => {
     try {
@@ -105,8 +114,8 @@ function ImageFieldEditor({
 
       if (!result.canceled && result.assets?.[0]) {
         const asset = result.assets[0];
-        // Instantly display selected image in preview
-        onChange(asset.uri);
+        const preview = asset.uri || (asset.base64 ? `data:image/jpeg;base64,${asset.base64}` : null);
+        if (preview) setLocalPreview(preview);
         setUploading(true);
         try {
           const finalUrl = await uploadImage(asset.uri, asset.base64);
@@ -115,6 +124,8 @@ function ImageFieldEditor({
           console.warn("Upload failed, keeping base64/local URI:", uploadErr);
           if (asset.base64) {
             onChange(`data:image/jpeg;base64,${asset.base64}`);
+          } else if (asset.uri) {
+            onChange(asset.uri);
           }
         } finally {
           setUploading(false);
@@ -143,8 +154,8 @@ function ImageFieldEditor({
 
       if (!result.canceled && result.assets?.[0]) {
         const asset = result.assets[0];
-        // Instantly display selected photo in preview
-        onChange(asset.uri);
+        const preview = asset.uri || (asset.base64 ? `data:image/jpeg;base64,${asset.base64}` : null);
+        if (preview) setLocalPreview(preview);
         setUploading(true);
         try {
           const finalUrl = await uploadImage(asset.uri, asset.base64);
@@ -153,6 +164,8 @@ function ImageFieldEditor({
           console.warn("Upload failed, keeping base64/local URI:", uploadErr);
           if (asset.base64) {
             onChange(`data:image/jpeg;base64,${asset.base64}`);
+          } else if (asset.uri) {
+            onChange(asset.uri);
           }
         } finally {
           setUploading(false);
@@ -168,14 +181,17 @@ function ImageFieldEditor({
     if (Platform.OS === "ios") {
       ActionSheetIOS.showActionSheetWithOptions(
         {
-          options: ["Cancel", "Take Photo", "Choose from Gallery", ...(value ? ["Remove Photo"] : [])],
-          destructiveButtonIndex: value ? 3 : undefined,
+          options: ["Cancel", "Take Photo", "Choose from Gallery", ...(value || localPreview ? ["Remove Photo"] : [])],
+          destructiveButtonIndex: value || localPreview ? 3 : undefined,
           cancelButtonIndex: 0,
         },
         (buttonIndex) => {
           if (buttonIndex === 1) handleTakePhoto();
           else if (buttonIndex === 2) handlePickFromGallery();
-          else if (buttonIndex === 3) onChange("");
+          else if (buttonIndex === 3) {
+            setLocalPreview(null);
+            onChange("");
+          }
         }
       );
     } else {
@@ -185,7 +201,7 @@ function ImageFieldEditor({
         [
           { text: "Take Photo", onPress: handleTakePhoto },
           { text: "Choose from Gallery", onPress: handlePickFromGallery },
-          ...(value ? [{ text: "Remove Photo", style: "destructive" as const, onPress: () => onChange("") }] : []),
+          ...(value || localPreview ? [{ text: "Remove Photo", style: "destructive" as const, onPress: () => { setLocalPreview(null); onChange(""); } }] : []),
           { text: "Cancel", style: "cancel" as const },
         ]
       );
@@ -209,6 +225,7 @@ function ImageFieldEditor({
         {displayUri ? (
           <View style={styles.imagePreviewContainer}>
             <Image
+              key={displayUri}
               source={{ uri: displayUri }}
               style={styles.imagePreview}
               contentFit="cover"
@@ -262,9 +279,12 @@ function ImageFieldEditor({
           <Text style={styles.actionBtnText}>Gallery</Text>
         </Pressable>
 
-        {value ? (
+        {value || localPreview ? (
           <Pressable
-            onPress={() => onChange("")}
+            onPress={() => {
+              setLocalPreview(null);
+              onChange("");
+            }}
             style={[styles.actionBtn, styles.actionBtnDanger]}
             disabled={uploading}
           >
@@ -471,7 +491,7 @@ export function CrudModal({
 
 const styles = StyleSheet.create({
   overlay:   { flex: 1, justifyContent: "flex-end" },
-  overlayBg: { ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(0,0,0,0.45)" },
+  overlayBg: { ...StyleSheet.absoluteFill, backgroundColor: "rgba(0,0,0,0.45)" },
   sheet: {
     backgroundColor: "#fff", borderTopLeftRadius: 20, borderTopRightRadius: 20,
     maxHeight: "90%", shadowColor: "#000",
@@ -538,7 +558,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
   },
   uploadingOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: "rgba(0,0,0,0.5)",
     alignItems: "center",
     justifyContent: "center",

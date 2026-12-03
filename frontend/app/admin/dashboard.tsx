@@ -120,7 +120,7 @@ export default function DashboardScreen() {
 
   return (
     <View style={styles.screen}>
-      <StatusBar barStyle="light-content" backgroundColor="#16A34A" />
+      <StatusBar barStyle="light-content" />
       <AdminHeader title="Dashboard" onMenuPress={() => setDrawerOpen(true)} />
 
       <ScrollView

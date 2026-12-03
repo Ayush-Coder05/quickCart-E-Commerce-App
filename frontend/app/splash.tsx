@@ -191,7 +191,7 @@ export default function SplashScreen() {
   // ── Render ───────────────────────────────────────────────────────────────────
   return (
     <View style={styles.container}>
-      <StatusBar barStyle="dark-content" translucent backgroundColor="transparent" />
+      <StatusBar barStyle="dark-content" />
 
       {/* Background gradient */}
       <Animated.View style={[StyleSheet.absoluteFill, bgStyle]}>

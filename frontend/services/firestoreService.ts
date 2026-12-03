@@ -2,7 +2,26 @@
 //
 // Catalog and content service powered by MongoDB FastAPI backend (/api/...)
 
-import { api } from "../utils/api";
+import { API_BASE_URL, api } from "../utils/api";
+
+function normalizeProductImageUrl(rawUrl?: string): string {
+  if (!rawUrl) return "";
+  const trimmed = String(rawUrl).trim();
+  if (trimmed.startsWith("/photo-") || trimmed.startsWith("photo-")) {
+    return `https://images.unsplash.com/${trimmed.replace(/^\//, "")}`;
+  }
+  if (trimmed.startsWith("//")) {
+    return `https:${trimmed}`;
+  }
+  if (trimmed.startsWith("/uploads/")) {
+    return `${API_BASE_URL}${trimmed}`;
+  }
+  if (trimmed.includes(":5000/uploads/")) {
+    const path = trimmed.substring(trimmed.indexOf("/uploads/"));
+    return `${API_BASE_URL}${path}`;
+  }
+  return trimmed;
+}
 
 export interface FirestoreBanner {
   id: string;
@@ -184,7 +203,7 @@ export async function getStateProducts(stateName: string): Promise<FirestoreProd
         price: Number(p.price ?? 0),
         label: p.label,
         availability: normalizeAvailability(p.availability),
-        imageUrl: p.imageUrl,
+        imageUrl: normalizeProductImageUrl(p.imageUrl),
         emoji: p.emoji || "Bag",
         updatedAt: p.updatedAt ? new Date(p.updatedAt).getTime() : undefined,
       }));
@@ -256,7 +275,7 @@ export function subscribeToAdminProducts(states: string[], callback: (products: 
           price: Number(p.price ?? 0),
           label: p.label,
           availability: normalizeAvailability(p.availability),
-          imageUrl: p.imageUrl,
+          imageUrl: normalizeProductImageUrl(p.imageUrl),
           emoji: p.emoji || "Bag",
           updatedAt: p.updatedAt ? new Date(p.updatedAt).getTime() : undefined,
           source: "root",

@@ -44,8 +44,12 @@ async def get_products(
         conditions.append({
             "$or": [
                 {"stateName": regex},
+                {"state": regex},
                 {"stateName": ""},
                 {"stateName": "All"},
+                {"stateName": "all"},
+                {"state": "All"},
+                {"state": "all"},
                 {"stateName": None},
                 {"stateName": {"$exists": False}}
             ]
@@ -137,6 +141,34 @@ async def update_product(product_id: str, updates: dict, admin: dict = Depends(r
 
     updated = await db.products.find_one(query)
     updated["_id"] = str(updated["_id"])
+
+    # If this product has a state-specific variant title like "Item Name (State)",
+    # automatically sync shared fields (imageUrl, price, stock, availability, description, emoji)
+    # to all other state variants so changes immediately show in the user panel for any state!
+    try:
+        orig_title = updated.get("title") or updated.get("name") or ""
+        m = re.match(r"^(.*?)\s*\([^)]+\)$", orig_title)
+        base_title = m.group(1).strip() if m else None
+
+        if base_title:
+            sync_fields = {}
+            for k in ["imageUrl", "price", "stock", "availability", "description", "emoji", "categoryId", "categoryName"]:
+                if k in updates:
+                    sync_fields[k] = updates[k]
+
+            if sync_fields:
+                sync_fields["updatedAt"] = updates.get("updatedAt", time.time())
+                escaped_base = re.escape(base_title)
+                await db.products.update_many(
+                    {
+                        "title": {"$regex": f"^{escaped_base}\\s*\\([^)]+\\)$", "$options": "i"},
+                        "_id": {"$ne": ObjectId(updated["_id"]) if ObjectId.is_valid(updated["_id"]) else updated["_id"]}
+                    },
+                    {"$set": sync_fields}
+                )
+    except Exception as e:
+        print(f"Notice: State variant sync encountered: {e}")
+
     return {"success": True, "product": updated}
 
 @router.delete("/{product_id}")

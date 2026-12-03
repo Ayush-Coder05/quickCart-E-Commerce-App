@@ -34,11 +34,13 @@ export default function CreateAccountScreen() {
 
   // ── Continue → validate → send OTP → navigate to OTP screen ──────────────
   const handleContinue = async () => {
+    const cleanPassword = password.trim();
+    const cleanConfirm = confirmPassword.trim();
     const nextErrors: AuthErrors = {
       name:            validateName(name),
       email:           validateEmail(email),
-      password:        validatePassword(password),
-      confirmPassword: validateConfirmPassword(password, confirmPassword),
+      password:        validatePassword(cleanPassword),
+      confirmPassword: validateConfirmPassword(cleanPassword, cleanConfirm),
       // Mobile is optional - only validate if the user typed something
       phone:           validateMobile(mobile),
     };
@@ -60,7 +62,7 @@ export default function CreateAccountScreen() {
       const regPayload = {
         email:    normalizedEmail,
         name:     name.trim(),
-        password: password,
+        password: cleanPassword,
         mobile:   normalizePhone(mobile),
       };
       registrationStore.set(regPayload);

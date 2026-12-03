@@ -21,7 +21,7 @@ import { Image } from "expo-image";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { api } from "../../utils/api";
+import { API_BASE_URL, api } from "../../utils/api";
 import { AdminHeader } from "../../components/admin/AdminHeader";
 import { AdminDrawer } from "../../components/admin/AdminDrawer";
 import { CrudModal, FieldDef } from "../../components/admin/CrudModal";
@@ -51,7 +51,7 @@ const FIELDS: FieldDef[] = [
   { key: "state",        label: "State Name",         type: "text",      placeholder: "e.g. Uttar Pradesh", required: true },
   { key: "name",         label: "Product Name",       type: "text",      placeholder: "e.g. Organic Milk",  required: true },
   { key: "categoryId",   label: "Category ID",        type: "text",      placeholder: "e.g. dairy_bakery",  required: true },
-  { key: "imageUrl",     label: "Image URL *",        type: "text",      placeholder: "https://example.com/product-image.jpg" },
+  { key: "imageUrl",     label: "Product Image",      type: "image" },
   { key: "description",  label: "Description",        type: "multiline", placeholder: "Short description..." },
   { key: "emoji",        label: "Emoji (fallback)",   type: "text",      placeholder: "e.g. 🍞" },
   { key: "price",        label: "Price (₹)",          type: "number",    placeholder: "e.g. 49",            required: true, keyboardType: "numeric" },
@@ -83,22 +83,31 @@ export default function ProductsScreen() {
       if (isRefresh) setRefreshing(true);
       const res = await api.get<{ success: boolean; products: any[] }>("/api/products?limit=500");
       if (res?.products && Array.isArray(res.products)) {
-        const mapped: Product[] = res.products.map((p) => ({
-          id:           p.id || p._id,
-          state:        p.stateName || p.state || "",
-          name:         p.title || p.name || "",
-          categoryId:   p.categoryId || "",
-          description:  p.description || "",
-          imageUrl:     p.imageUrl || "",
-          emoji:        p.emoji || "🛍️",
-          price:        Number(p.price || 0),
-          stock:        Number(p.stock ?? 0),
-          source:       "root",
-          availability: p.availability || "available",
-          serviceCity:  p.city || p.serviceCity || "",
-          createdAt:    p.createdAt,
-          updatedAt:    p.updatedAt,
-        }));
+        const mapped: Product[] = res.products.map((p) => {
+          let img = p.imageUrl || "";
+          if (img.startsWith("/photo-") || img.startsWith("photo-")) {
+            img = `https://images.unsplash.com/${img.replace(/^\//, "")}`;
+          } else if (img.startsWith("/uploads/")) {
+            img = `${API_BASE_URL}${img}`;
+          }
+
+          return {
+            id:           p.id || p._id,
+            state:        p.stateName || p.state || "",
+            name:         p.title || p.name || "",
+            categoryId:   p.categoryId || "",
+            description:  p.description || "",
+            imageUrl:     img,
+            emoji:        p.emoji || "🛍️",
+            price:        Number(p.price || 0),
+            stock:        Number(p.stock ?? 0),
+            source:       "root",
+            availability: p.availability || "available",
+            serviceCity:  p.city || p.serviceCity || "",
+            createdAt:    p.createdAt,
+            updatedAt:    p.updatedAt,
+          };
+        });
 
         mapped.sort((a, b) => a.state.localeCompare(b.state) || a.name.localeCompare(b.name));
         setProducts(mapped);
@@ -147,15 +156,14 @@ export default function ProductsScreen() {
     try {
       setSaving(true);
       let url = String(data.imageUrl ?? "").trim();
-      if (url && !url.startsWith("http://") && !url.startsWith("https://")) {
+      if (url) {
         if (url.startsWith("/photo-") || url.startsWith("photo-")) {
           url = `https://images.unsplash.com/${url.replace(/^\//, "")}`;
         } else if (url.startsWith("//")) {
           url = `https:${url}`;
-        } else {
-          Alert.alert("Invalid URL", "Please enter a valid image URL (e.g. starting with https://).");
-          setSaving(false);
-          return;
+        } else if (url.includes("/uploads/")) {
+          // Normalize to relative /uploads/ path for portable database storage
+          url = url.substring(url.indexOf("/uploads/"));
         }
       }
 
@@ -259,7 +267,7 @@ export default function ProductsScreen() {
 
   return (
     <View style={styles.screen}>
-      <StatusBar barStyle="light-content" backgroundColor={PRIMARY} />
+      <StatusBar barStyle="light-content" />
       <AdminHeader title="Products" onMenuPress={() => setDrawerOpen(true)} />
 
       <View style={styles.searchBar}>

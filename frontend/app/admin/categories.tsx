@@ -167,7 +167,7 @@ export default function CategoriesScreen() {
 
   return (
     <View style={styles.screen}>
-      <StatusBar barStyle="light-content" backgroundColor={PRIMARY} />
+      <StatusBar barStyle="light-content" />
       <AdminHeader title="Categories" onMenuPress={() => setDrawerOpen(true)} />
 
       {/* Search */}

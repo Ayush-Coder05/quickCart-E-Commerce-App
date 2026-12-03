@@ -183,7 +183,7 @@ export default function OrdersScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: BG }}>
-      <StatusBar barStyle="light-content" backgroundColor={PRIMARY} />
+      <StatusBar barStyle="light-content" />
       <AdminHeader title="Orders" onMenuPress={() => setDrawerOpen(true)} />
 
       {/* Search */}

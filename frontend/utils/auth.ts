@@ -39,7 +39,7 @@ export async function registerUserWithEmail(
   const res = await api.post<{ success: boolean; token: string; user: ApiUser }>("/api/auth/register", {
     fullName: fullName.trim(),
     email: normalizedEmail,
-    password,
+    password: password.trim(),
     mobile: mobile ? mobile.trim() : "",
   });
 
@@ -80,7 +80,7 @@ export async function loginUserWithEmail(email: string, password: string) {
 
   const res = await api.post<{ success: boolean; token: string; user: ApiUser }>("/api/auth/login", {
     email: normalizedEmail,
-    password,
+    password: password.trim(),
   });
 
   const user = res.user;
@@ -101,6 +101,20 @@ export async function loginUserWithEmail(email: string, password: string) {
     emailVerified: true,
   };
 }
+
+/**
+ * Reset user password with verified OTP via MongoDB backend API.
+ */
+export async function resetPasswordWithOtp(email: string, otp: string, newPassword: string): Promise<boolean> {
+  const normalizedEmail = email.trim().toLowerCase();
+  const res = await api.post<{ success: boolean; message: string }>("/api/auth/reset-password", {
+    email: normalizedEmail,
+    otp: otp.trim(),
+    newPassword: newPassword.trim(),
+  });
+  return Boolean(res.success);
+}
+
 
 /**
  * Check if current user email is verified.
