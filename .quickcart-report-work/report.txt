@@ -1,0 +1,438 @@
+# FRONT MATTER | Title page
+@ cover
+# FRONT MATTER | Project certificate
+@ certificate
+# FRONT MATTER | Internship completion certificate
+@ internship
+# FRONT MATTER | Internship offer letter
+@ offer
+# FRONT MATTER | Acknowledgement
+I thank the Amity Institute of Information Technology, Amity University Patna, for providing the academic setting for this project. I am grateful to Dr. Sushant Kumar Dubey for supervising the work and helping connect the project’s technical choices with the requirements of a BCA internship report.
+
+I thank ToonsCode, a unit of Chapterfeed Learning Space Pvt. Ltd., for the React Native development internship. I acknowledge Abhishek Kumar Singh, Instructor, for his mentorship during the training period, and Bikalp Anand, Director, for supporting the programme.
+
+The internship gave me an opportunity to work through mobile development as a series of connected decisions. Route structure affected account and cart continuity, location selection changed the catalogue a customer saw, and changes to the data layer had to preserve the screens that depended on it. Reviewing these relationships made the final repository easier to explain and maintain.
+
+This report also draws on the earlier internship presentation, the NTCC progress material and the files retained with the QuickCart project. Together they record the training experience and provide the context needed to understand the application as it stands today.
+
+Ayush · A45304825002
+# FRONT MATTER | Abstract
+QuickCart is a cross-platform quick-commerce prototype for browsing groceries and daily essentials, assembling a cart, placing a cash-on-delivery order and following its fulfilment status. A companion administration area supports maintaining products, categories, service cities and users, reviewing orders and inspecting operational counts. The project was developed in the context of a React Native Developer Intern (AI-Assisted Development) placement at ToonsCode from 20 June to 2 August 2026.
+
+The application uses React Native, TypeScript and Expo Router to organise customer and administrative screens. The repository’s principal application path sends HTTP requests to a Python FastAPI service backed by MongoDB. Earlier internship material records a Firebase-oriented architecture, and Firebase setup and compatibility code remain in the client. The report traces the current authentication and email OTP flow, state selection and location fallback, catalogue access, cart persistence, address management, checkout and order fulfilment. Data-flow, entity-relationship and activity diagrams connect these modules to the services and records they use.
+
+Repository verification produced a successful lint run, a successful TypeScript check and four passing order-status unit tests. The project contains a historical web splash-screen capture. The automated checks provide evidence for source quality and client-side status rules. Email delivery, database-backed ordering, native push delivery and physical-device behaviour remain separate integration checks. A complete file inventory identifies source, test, configuration, asset, documentation and generated project files.
+
+**Keywords** · QuickCart, quick commerce, React Native, Expo Router, FastAPI, MongoDB, Firebase, one-time password.
+# FRONT MATTER | Table of contents
+@ toc1
+# FRONT MATTER | Table of contents continued
+@ toc2
+# FRONT MATTER | List of tables and figures
+@ lists
+# CHAPTER 1 · INTRODUCTION | 1.1 Project background and objectives
+Grocery shopping combines discovery, time-sensitive availability and delivery coordination. A customer needs enough information to decide what to buy, while store operators need a practical way to keep listings, service areas and order progress consistent. QuickCart models this interaction as a short mobile shopping journey supported by an administrative workspace.
+
+The project’s first objective is to provide one route from account creation through product discovery, cart review, address selection and order placement. The second is to let customers choose an Indian state even when location permission is declined or location detection fails. The third is to expose fulfilment milestones in a form customers and operators can both understand. The fourth is to make common administrative tasks accessible through focused screens and reusable input controls.
+
+The internship title identifies AI-assisted development as part of the training. For this project, repository inspection and executable checks provide the basis for technical claims. This matters when earlier slides describe an implementation that the current source has since changed.
+
+**Project identity** · QuickCart is a BCA internship project. The certificate records the role, training organisation and dates. The working repository is the technical source for this report.
+# CHAPTER 1 · INTRODUCTION | 1.2 Scope, stakeholders and deliverables
+The customer scope starts with sign-in or registration and continues through location selection, catalogue discovery, cart, checkout and order tracking. Customers can manage addresses and profile information. The admin scope includes summary cards and management views for products, categories, cities, orders and users. The backend also exposes catalogue banners and image uploads.
+
+Customers supply a delivery address and choose items. An administrator is responsible for catalogue data and order progression. The API and database supply the shared records that let the customer and administrator see related information. The training organisation and academic guide provide the internship and project context.
+
+The prototype models cash on delivery. Measured delivery times, a live courier map, a payment gateway and a staffed support channel fall outside the evidenced implementation. The order support conversation uses local storage and a simulated reply.
+
+% 1.1 | Project deliverables
+Area | Delivered in the repository
+Customer experience | Account screens, regional catalogue, cart, address book, checkout and tracking
+Administration | Dashboard plus product, category, city, order and user management
+Backend | REST routers, MongoDB configuration, SMTP helper, upload storage and local seed program
+Academic evidence | Internship records, presentations, technical report and repository file index
+%
+# CHAPTER 1 · INTRODUCTION | 1.3 Organisation and weekly work plan
+ToonsCode is the training organisation named on the certificate and offer material. The six-week placement concerned React Native development and AI-assisted coding. The completion certificate identifies Abhishek Kumar Singh as Instructor and Bikalp Anand as Director. The internship presentation identifies Dr. Sushant Kumar Dubey as the academic supervisor.
+
+The following timeline reconstructs the project phases from the earlier NTCC presentation. It records the order in which topics were presented. The certificate supplies the overall placement dates.
+
+% 1.2 | Six-week project work plan
+Week | Focus | Work products
+1 | Define the problem and scope | User roles, quick-commerce objectives and project plan
+2 | Establish the original Expo and Firebase project | Route map, dependencies and UI flow
+3 | Build entry and onboarding | OTP, account forms, permission flow and state picker
+4 | Implement the customer catalogue and cart | Home feed, search, product detail, cart and checkout
+5 | Develop order flows and the admin workspace | Placement, tracking, dashboard and product management
+6 | Review management, testing and reporting | Admin order and user views, project review and presentation material
+%
+
+The Firebase references in the weekly plan reflect the internship snapshot. Chapter 2 explains how the current FastAPI and MongoDB paths differ from that earlier design.
+# CHAPTER 2 · LITERATURE STUDY | 2.1 Mobile commerce and interface design
+Quick commerce depends on a compact decision path. Discovery screens organise a broad assortment into categories and searchable terms. Product detail provides the information needed to choose a quantity. The cart exposes the combined cost, while the checkout screen confirms the delivery address, available payment method and order totals before submission.
+
+QuickCart applies these patterns through separate screens that share cart and location state. The catalogue and search routes lead to a common product detail screen. The main tab component keeps common destinations within reach. The permission flow offers a manual selection path after a failed or denied location lookup, which reduces the chance that onboarding ends at a device prompt.
+
+React Native’s core components provide common interface primitives such as views, text and text inputs. Expo Router describes application destinations through a file hierarchy. These features support a common TypeScript codebase while leaving device permissions and navigation behaviour subject to platform conditions. QuickCart uses shared form controls for repeated authentication interactions and separate components for the administrative drawer, headers and modal forms. [1, 2]
+
+The design separates immediate feedback from final confirmation. A cart update can be reflected on the device immediately, but an order reference should reflect a saved API result. Chapter 8 examines that boundary because it matters when a network request fails.
+# CHAPTER 2 · LITERATURE STUDY | 2.2 Architecture alternatives and trade-offs
+The internship presentations describe a Firebase-centred service design. Firebase Authentication supplies identity services and Firestore documents support app-side data access and listeners. That model is compatible with app prototypes that connect directly to managed services, provided authorisation is expressed correctly in database and storage rules. [3, 4]
+
+The current repository uses a client-to-API boundary for the core shop. FastAPI defines request models and publishes an OpenAPI description. MongoDB stores documents that can embed line items and a delivery address snapshot inside an order. The explicit API boundary helps identify where a state change is handled and where server validation belongs. [5, 6]
+
+% 2.1 | Architecture roles across the project’s two stages
+Concern | Internship presentation | Current repository
+Identity | Firebase Auth and OTP services | FastAPI auth, password hashing and bearer tokens
+Catalogue | Firestore-oriented service model | HTTP catalogue APIs, MongoDB and timed client refresh
+Files | Firebase Storage referenced in earlier design | Backend uploads and URL normalisation in the active product path
+Data access | Client-managed services | Resource routers and JSON request and response contracts
+%
+
+Firebase initialisation and familiar service names remain because some client code still refers to that interface. The report follows call sites and endpoint handlers to establish which component handles a current business operation.
+# CHAPTER 2 · LITERATURE STUDY | 2.3 Type safety, routing and development methods
+TypeScript describes shapes used by several screens. A product interface lets search results and product cards rely on common fields. A finite order-status union defines the milestones that operate as business states. The TypeScript handbook provides the language background for these structures, while the FastAPI reference explains validation at the HTTP boundary. Both forms of checking serve a purpose because a frontend type disappears at runtime. [5, 7]
+
+Expo Router’s file convention makes the route map inspectable. Layout files define navigation context and bracketed filenames receive parameters such as product or order identifiers. The application pairs these conventions with constants for frequently used routes. Expo app configuration supplies identifiers, assets and plugin settings, and EAS profiles cover distinct build intentions. [2, 8, 9]
+
+For documentation, three kinds of evidence are useful. Historical records identify the internship goal and the sequence of topics. Current source shows the implementation and its conditions. Executed checks supply narrower verification results that can be reproduced. Claims such as real-time database synchronization or device-wide push delivery require integration evidence beyond a screen name or a dependency entry.
+
+The working tree’s package manifest declares Expo 58. The project instruction directs this report’s Expo reference reading to SDK 57. Course slides refer to SDK 54. These sources describe separate points in the project’s history.
+# CHAPTER 3 · SYSTEM ANALYSIS | 3.1 User roles and functional requirements
+A new customer needs a way to register, verify an email address and finish onboarding. A returning customer needs to restore or open a session, retrieve a catalogue for the selected region, find an item and manage the cart. Address selection and checkout form a second decision point because they transform browsing selections into an order record.
+
+Administrators need a summary of recent activity and a way to find and maintain the operational records behind it. Catalogue changes include products, categories and cities. Order updates need a visible status and an identified customer order. The account area supports role-aware entry points and logout.
+
+% 3.1 | Requirements and associated application modules
+ID | Requirement | Primary modules
+FR1 | Account creation, authentication and recovery | Sign-up, OTP, login and password reset
+FR2 | Region selection and catalogue access | Permission flow, state picker, home and search
+FR3 | Cart and delivery review | Product detail, cart, addresses and checkout
+FR4 | Order placement and progress | Order service, history and tracking screens
+FR5 | Operational record management | Admin dashboard, entity forms and admin order views
+FR6 | Image and notification support | Upload router, media components and notification service
+%
+# CHAPTER 3 · SYSTEM ANALYSIS | 3.2 User interactions and use cases
+The two primary actors share one application but use different workflows. Customers move from an account and a region toward order placement. Administrators maintain listings and handle fulfilment updates after entering the management workspace. Regional catalogue and order records are the points where their activities meet.
+
+! 3.1 | Customer and administrator use cases | usecase
+
+**Browse and buy** · The customer has a session and a selected region, chooses an available item and adjusts its quantity. Checkout proceeds after an address is available. The expected finished state is an order reference backed by a saved record.
+
+**Maintain and fulfil** · An administrator opens a management screen, selects an entity and submits a change. Where CRUD is supported, a record can be created, reviewed, edited or removed. Order fulfilment adds a change in status whose effect becomes visible in the customer’s tracking view.
+# CHAPTER 3 · SYSTEM ANALYSIS | 3.3 Context diagram and external systems
+The level 0 data-flow diagram treats QuickCart as a single system. The customer supplies account data, a region selection, cart choices and a delivery address. The administrator supplies catalogue edits and status changes. The application returns a catalogue, a checkout result, tracking feedback and operational summaries to the appropriate actors.
+
+! 3.2 | Level 0 data-flow diagram for QuickCart | context
+
+Mail delivery is outside the application process. The backend stores and checks OTP records, while SMTP is responsible for transporting a verification email when configured. Device location is an input to region and address lookup. An unavailable location can be substituted with a manually selected state or manually entered address.
+# CHAPTER 3 · SYSTEM ANALYSIS | 3.4 Logical process decomposition
+The level 1 data-flow diagram separates identity and onboarding, catalogue discovery, checkout and orders, and administration. Each process uses a different combination of persistent records. The cart and selected region live on the client and bridge multiple screens before the order is created in the database.
+
+! 3.3 | Level 1 data-flow diagram and logical data stores | level1
+
+Checkout consumes selected items, address data and pricing totals. The administration area reads orders and changes catalogue data or order status through its respective service paths. User and order data are related by owner identifier, which provides the basis for user-scoped order and address operations.
+# CHAPTER 3 · SYSTEM ANALYSIS | 3.5 Quality requirements and acceptance criteria
+The app should remain understandable when permissions or network operations fail. Location refusal should permit manual selection. Unavailable products should be clearly distinguished from purchasable products. A returned order reference should be recognised by order history, and meaningful failure messages should help a customer recover without losing the cart.
+
+Consistency matters across both user roles. An address marked as default should be offered first in checkout. A visible order status should correspond to the order saved by the API. Admin views should restrict business changes to the relevant role. User-specific records should only be available within their intended scope.
+
+% 3.2 | Representative acceptance checks
+Quality area | Acceptance criterion
+Recovery | Manual state selection remains possible after location denial
+Consistency | Items, delivery address and totals agree between checkout and saved order
+Authorisation | Administrative actions and private records enforce roles and ownership on the server
+Usability | Forms display actionable errors and preserve input where recovery is possible
+Compatibility | Customer and admin routes operate on the target web and native environments
+Evidence | An executed check is recorded with its actual coverage and outcome
+%
+
+These criteria guide testing. Chapter 6 identifies which checks ran during report preparation and which require a separate integration environment.
+# CHAPTER 4 · SYSTEM DESIGN AND ARCHITECTURE | 4.1 Deployment and component view
+The app and backend are separate processes. Expo Router builds the customer and admin navigation shell. Route components either call service helpers or use the shared HTTP client directly. FastAPI mounts resource routers and serves uploaded images. MongoDB provides durable storage for account, catalogue and order records, while SMTP supports email flows.
+
+! 4.1 | Application, API and infrastructure architecture | architecture
+
+The browser and native client require a reachable API base URL. Expo’s location and notification modules provide device-specific capabilities where supported. Firebase initialisation is retained as compatibility infrastructure within the client. The diagram emphasises the active HTTP and MongoDB request path.
+# CHAPTER 4 · SYSTEM DESIGN AND ARCHITECTURE | 4.2 Navigation and session boundaries
+The root index forwards to the splash experience. The root layout defines global navigation and considers a previously saved session and state. Sign-in directs an admin to the dashboard and a customer to the permission flow. A verified registration also leads into onboarding. The home route checks both session and regional context before rendering the main catalogue.
+
+Frequent destinations are declared in the route helper and reused by navigation components. Product detail, order tracking and support conversations use dynamic identifiers in their paths. The product detail screen can also receive a serialized item from the originating list for immediate presentation.
+
+% 4.1 | Navigation groups and representative routes
+Group | Routes or layout responsibility
+Entry and recovery | /splash, /login, /signup, /otp-verification, /forgot-password
+Onboarding | /permission-flow, /state-picker
+Shopping | /home, /search, /product/[id], /cart, /checkout
+Account and fulfilment | /address, /profile, /orders, /order-tracking/[id], /support-chat/[id]
+Administration | /admin/dashboard, /admin/crud, /admin/products, /admin/categories, /admin/cities, /admin/orders, /admin/users
+%
+
+The admin layout checks stored identity and refreshes the role from the API. This improves navigation decisions. Backend authorisation is a separate responsibility applied to the operations themselves.
+# CHAPTER 4 · SYSTEM DESIGN AND ARCHITECTURE | 4.3 Logical entity-relationship model
+The current database uses collections. The diagram represents logical identifiers and ownership relationships visible in the code. A user can own multiple saved addresses and orders. A product references a category and carries regional data. Orders keep embedded copies of item and address details so later catalogue or address edits can be distinguished from an earlier checkout.
+
+! 4.2 | Logical entity-relationship model for MongoDB records | erd
+
+The order has both a MongoDB identifier and an application-facing order identifier. OTP records relate to email. Banners and cities use regional data, and some product records reuse values such as state and city names instead of enforcing a relational key. The entity relationships describe application logic rather than database foreign-key constraints.
+# CHAPTER 4 · SYSTEM DESIGN AND ARCHITECTURE | 4.4 Collections and data lifecycle
+The database module configures a shared asynchronous MongoDB client. The serialization helper recursively normalises nested identifiers and timestamps for JSON responses. Each resource router owns the shape of its accepted data and controls which fields are returned to the frontend.
+
+% 4.2 | Collection data dictionary
+Collection | Representative fields and function
+users | Identity, email, password hash, role and notification token
+otps | Email, code, expiry, creation time and consumed flag
+products | Title, price, category, location, image and availability
+categories | Identifier, name, icon, colour, display order and visibility settings
+banners | Title, artwork or presentation fields, region and display order
+cities | City, state, active flag and optional delivery estimates
+addresses | Owner, recipient, phone, address, default flag and timestamps
+orders | Owner, order ID, item copies, address, money totals, state and dates
+%
+
+Embedded order details are useful for reconstructing what was submitted. Separately stored catalogue, city and address documents remain editable. Any production data retention policy would need to account for personal information held inside order snapshots and account records.
+# CHAPTER 4 · SYSTEM DESIGN AND ARCHITECTURE | 4.5 Checkout activity and state changes
+The checkout screen draws the cart and a saved address into one review. The user can change the address, inspect the cost and submit an order. The frontend sends cart items, address details and totals. On a successful backend write, the response supplies the order ID and estimated delivery time.
+
+! 4.3 | Checkout activity and the order confirmation boundary | activity
+
+The diagram shows the API persistence boundary. The current order helper catches request errors and can continue with a locally generated reference. A confirmation screen therefore cannot by itself prove order persistence. Reliable verification requires confirming the returned reference appears in the server-backed order history.
+# CHAPTER 4 · SYSTEM DESIGN AND ARCHITECTURE | 4.6 Module and service relationships
+The module view shows the dependency direction between screens, client services, the request layer and stored data. Components provide reusable UI without owning database behaviour. Utilities manage cross-cutting concerns such as API access, session, formatting, state and validation. The backend owns its HTTP contract and database interactions.
+
+! 4.4 | Module relationships across customer, admin and API layers | modules
+
+Several screens use type names inherited from the Firebase phase. For example, the catalogue module keeps `FirestoreProduct` while retrieving MongoDB-backed products through the API. This illustrates why file and type names are useful navigation aids but need confirmation from their implementations.
+# CHAPTER 4 · SYSTEM DESIGN AND ARCHITECTURE | 4.7 API and data exchange
+The shared fetch client constructs URLs, attaches a bearer session when one is present, decodes JSON and translates HTTP or application failures into exceptions. The backend groups handlers by resource. The key API families are shown below, with development Swagger documentation available from the running FastAPI process.
+
+% 4.3 | Main API families and operations
+Resource | Operations provided
+/api/health | Service health response
+/api/auth | OTP send and verification, email check, register, login, reset, profile and push-token registration
+/api/products | List and detail, create, update and delete
+/api/categories, /api/banners, /api/cities | List and manage catalogue or regional metadata
+/api/addresses | List, create, update and delete saved addresses
+/api/orders | Create, list, get by order ID, update status and obtain statistics
+/api/users | List, create, update and delete account records
+/api/upload, /uploads | Receive images and serve stored file URLs
+%
+
+In the main app route, frontend calls to these resources are distinct from the Expo Router test endpoint. The small Expo route verifies request routing and returns a JSON message.
+# CHAPTER 5 · SYSTEM REQUIREMENTS | 5.1 Development environment and toolchain
+Local development needs a Python installation that can install the backend requirements, Node.js with npm for the frontend, and an accessible MongoDB instance. Windows helpers are available at the repository root. A browser provides the simplest way to inspect the web client. Android or iOS device and build tooling are needed for platform-specific verification.
+
+% 5.1 | Toolchain and repository evidence
+Component | Configuration or evidence
+Expo and Expo Router | Declared as ~58.0.23 and ~58.0.30 in the current manifest
+React and React Native | 19.3.0 and 0.88.1 in the current manifest
+TypeScript and Firebase | ~6.0.3 and ^12.15.0 in the current manifest
+FastAPI and MongoDB access | Python requirements include FastAPI, Uvicorn, Motor and PyMongo
+Validation tools | ESLint, TypeScript compiler and Node’s built-in test runner
+Development machine | Windows workspace, Node v24.17.0 and npm 11.17.0 during report checks
+Build and service configuration | Expo app manifest, EAS profiles, local API variables and optional SMTP credentials
+%
+
+The project materials identify SDK 54 for the internship phase. The repository instruction specifies SDK 57 documentation as a reference, and the dependency manifest supplies the current application versions. [8]
+# CHAPTER 5 · SYSTEM REQUIREMENTS | 5.2 Local setup and configuration
+Install `backend/requirements.txt` in a Python environment and ensure MongoDB is available. Set `MONGODB_URI` if a different database is required. Configure `JWT_SECRET` and provide `SMTP_USER` and `SMTP_PASS` when testing email delivery. Use a disposable database for seeding because the seed program replaces documents in several collections.
+
+Run the backend in the `backend` directory with `python -m uvicorn main:app --host 0.0.0.0 --port 5000 --reload`. On Windows the root `start-backend.bat` helper also starts this process and attempts to free the port first. The frontend can be installed with `npm ci` inside `frontend` and started with `npx expo start`, or through `start-frontend.bat`.
+
+Configure `EXPO_PUBLIC_API_URL` with a host the client can reach. The desktop browser can reach a local loopback service. An emulator or a physical device may need a different address. The public Expo variables are client configuration. Keep backend secrets and private local files in their own environment.
+
+Check `/api/health` for a service response and `/docs` for OpenAPI resource discovery. The health route returns a service message, while database connectivity is checked in the server startup lifecycle. Confirm a database-backed read separately if testing the entire local stack.
+# CHAPTER 5 · SYSTEM REQUIREMENTS | 5.3 Device capabilities and build profiles
+`app.json` defines the app identity, portrait orientation, icon assets, the `quickcart` scheme and a static web output setting. The build configuration includes Android packaging settings, splash assets and application plugins. `eas.json` defines development, preview and production profiles. The development profile is an internal development client. The preview profile configures an internal Android APK. The production profile enables auto-increment. These are configuration choices visible in the repository. [8, 9]
+
+Location access depends on browser or operating-system permission. The project supports manual region selection and an address form so the customer can proceed without device-based coordinates. Native push registration depends on device and build capabilities, and permission can be denied. Expo’s versioned documentation explains the underlying Location and Notifications APIs. [10, 11]
+
+The prototype includes local HTTP usage for development. A public deployment needs an API endpoint reachable by the intended clients and should use HTTPS with environment-specific configuration. Static web delivery also needs to account for how optional API routes are hosted. Reported development checks and earlier screenshots establish source and UI evidence. A signed mobile build, store distribution and production hosting are separate release activities.
+# CHAPTER 6 · IMPLEMENTATION | 6.1 Startup, navigation and reusable controls
+The Expo entry point loads the file-based router. The index route redirects to the splash experience, and the root layout declares the application stack. Startup checks stored session and region information before offering a returning user the relevant screen. If a session lacks a region, the permission route can resume the setup sequence.
+
+Shared UI components keep repeated behaviours aligned. Authentication screens use a card, standard fields and action controls. OTP entry and resend timing are each separate components. The customer tab bar centralises navigation among common destinations. Admin headers and the drawer perform an equivalent role for the management section.
+
+The admin modal accepts field definitions for text, number, long text, boolean, select and image input. A screen supplies its own entity fields and persistence callback. Keeping that boundary lets a category edit reuse the presentation of a city edit while each request follows its own schema. The dashboard uses reusable statistic cards to render operational measures and loading states.
+
+The navigation files are listed individually in Appendix A. The route structure and the operation behind each route can be traced independently through the listed screens and API modules.
+# CHAPTER 6 · IMPLEMENTATION | 6.2 Registration, sign-in and password recovery
+The sign-up screen validates identity and contact fields and stores a pending registration. The OTP route requests or verifies the emailed code through the authentication API, with a segmented input and resend timer. After verification, the registration call creates the account and returns a session. The frontend persists the session and moves the user toward permission and location setup.
+
+Sign-in accepts email and password. The backend normalises the email, retrieves the matching record and verifies the stored password hash. The returned user role determines whether the frontend opens the admin dashboard or the customer onboarding flow. The shared API client attaches the bearer token to later calls and clears the stored session when relevant requests return an authentication error.
+
+The forgot-password screen moves from an email request to a code and new password. The backend examines the code record and expiry, consumes the record and updates the password when the operation succeeds. SMTP delivery is dispatched through the mailer. The UI’s resend timer controls interaction timing, while the server evaluates its own code expiry and consumption fields.
+
+Compatibility helpers for earlier phone and Firebase flows remain in the repository. The current customer screens and the network calls described here use the email and FastAPI paths.
+# CHAPTER 6 · IMPLEMENTATION | 6.3 Location onboarding and regional browsing
+The permission flow offers device location as a way to select a state. The location service checks available permissions, requests access where appropriate, reads coordinates, and attempts to resolve them to an Indian state. State normalization handles alternate forms of names so local choices and catalogue queries can use a consistent label.
+
+When automatic detection fails, the user can select a state manually. The state picker groups the available choices and persists the selected region using the state store before routing into the home screen. The profile offers a way back to state selection. A selected state provides the initial filter even if the device later has no location permission.
+
+Address geocoding is a separate use of the location capability. It attempts to fill a draft address using the available location information. The customer can edit the fields before saving them. This keeps a broad catalogue region distinct from the delivery address submitted with a specific order.
+
+The city administration screen maintains service-city records. The current catalogue queries also work with broader state names. Region detection, catalogue grouping and confirmed fulfilment eligibility should be tested as distinct concerns when a delivery-area policy is introduced.
+# CHAPTER 6 · IMPLEMENTATION | 6.4 Catalogue, search and product detail
+The home screen reads banner, category and product data through the catalogue service. It renders a category rail, product cards and promotions. The service normalises fields and media URLs returned by the API. A default banner can be generated for the selected state, and product records can supply category labels if category data is unavailable.
+
+Customer catalogue polling refreshes products through HTTP on a timer. This is useful when the application is open and catalogue data changes. The service also exposes a separate admin fetch for a wider product list. The search screen uses the selected regional catalogue to narrow results, and the product detail route receives the identifier and may also receive a serialized product object.
+
+MongoDB products carry descriptions, quantities or labels, category and regional values, price, availability and images as applicable. The server’s product list includes fallback behaviour for some regional queries. The frontend maps multiple availability formats into display states so customer cards can show a consistent availability signal.
+
+The module’s retained `firestoreService.ts` name reflects the earlier design. The current catalogue code imports the HTTP client and calls the corresponding FastAPI resource paths.
+# CHAPTER 6 · IMPLEMENTATION | 6.5 Cart, addresses and checkout
+The cart store keeps quantities and item details and persists its data with AsyncStorage. Screens subscribe to its state so a product card, the cart summary and checkout can respond to shared quantity updates. The currency utility provides common rupee formatting where used. A customer can review quantities or remove an item before proceeding.
+
+The address service exposes list, create, update, delete and default-address operations through the API. It adapts the backend response to the shape expected by the app. The address form accepts editable recipient and delivery information. Checkout presents the active address and gives the customer an opportunity to change it.
+
+Checkout combines the item subtotal and delivery amount into the displayed total. When submitted, the order payload includes line items, selected address, price figures, delivery settings and the cash-on-delivery method. FastAPI associates the order with the authenticated account and starts the fulfilment status at `confirmed`.
+
+Keeping a delivery address copy inside the order allows history to show which address was used. A later change to the address book should affect future orders. The confirmation screen and order history together provide a stronger verification of the checkout result than either screen alone.
+# CHAPTER 6 · IMPLEMENTATION | 6.6 Tracking, cancellation and notifications
+Order history calls the order API and maps records to their display cards. Opening a card leads to a route with the application’s order reference. The tracking view retrieves the record and presents milestones from confirmation through delivery, with a separate cancelled state. A customer can request a cancellation from the tracking flow where the UI permits it.
+
+! 6.1 | Client-side order progression and cancellation | status
+
+`orderStatus.ts` defines the frontend transition rules. Those rules permit the next step, permit cancellation before delivery and reject movement back from terminal states. Server-side validation needs independent assessment, since a helper called by the UI does not automatically constrain every service request.
+
+The notification service handles device permission, token registration and local order messages. Client code also contains a path for notifying admin devices. Push delivery requires a configured build and device. The support chat is an AsyncStorage-backed prototype that produces a simulated reply for the order conversation.
+# CHAPTER 6 · IMPLEMENTATION | 6.7 Administrative workflows
+The admin dashboard requests summary statistics for users, orders, delivered revenue, available products and pending orders. It also displays recent orders and low-stock products. The CRUD landing page provides a route into maintenance screens, and the admin drawer gives direct access to frequent destinations.
+
+% 6.1 | Administrative modules and their business records
+Module | Responsibilities
+Dashboard | Operational totals, recent orders and low-stock listings
+Products | Browse, filter, create, edit and remove catalogue items, including image selection
+Categories | Maintain display labels, icons, order and visibility attributes
+Cities | Maintain city and state records and service activation settings
+Orders | Browse order records and submit supported status updates through the UI
+Users | View account records and maintain supported identity and role fields
+%
+
+Product and user forms work against their own resource routers. Shared modal components handle repeated interface controls. The admin navigation check obtains the session’s role, while the API defines the actual access decision for each network operation. Chapter 8 records where these decisions need to be made consistent for release.
+# CHAPTER 6 · IMPLEMENTATION | 6.8 Backend persistence, uploads and seed data
+The FastAPI application loads development environment settings, configures middleware, mounts routers and makes an upload directory available under a static route. In its startup lifecycle it attempts a MongoDB ping and logs the result. Resource routers use asynchronous database operations, and the shared serializer converts identifiers and date objects where needed.
+
+The upload utility can send image data in a JSON payload or use multipart form submission. The backend writes accepted media into the upload directory and returns a URL. Product rendering resolves backend-relative paths against the configured API URL. A production environment would need to define persistent storage, media limits and authorised upload behaviour according to its deployment needs.
+
+The seed script prepares demonstration categories, banners, products, users, addresses and orders. Its replacement operations are intended for an isolated local database. The report does not disclose fixture credentials, private environment files or secret values. Appendix A includes the script and the stored image filenames as project artifacts.
+
+The backend code models direct collection access with JSON responses. Its generated OpenAPI view is the development reference for request and response handling, alongside the implementation summaries in this report.
+# CHAPTER 6 · IMPLEMENTATION | 6.9 Checks executed for this report
+Checks were run against the working tree used to prepare this report. The verification scope covers frontend linting, TypeScript checking and the four versioned order-status tests. The test command compiles the status helper into the generated `.test-build` directory before invoking Node’s test runner.
+
+% 6.2 | Automated verification outcomes
+Command or case | Result
+npm.cmd run lint | Passed with exit code 0
+npm.cmd exec -- tsc --noEmit -p tsconfig.json | Passed with exit code 0
+npm.cmd run test:unit | Four passed, zero failed
+Fulfilment state coverage | Passed
+Consecutive fulfilment order | Passed
+Cancellation before delivery | Passed
+Rejected backward, skipped and terminal transitions | Passed
+%
+
+The earlier progress report recorded a different test expectation and different tooling versions. The commands above capture the result for the current snapshot. The unit tests verify the TypeScript helper. They do not demonstrate email transport, database writes, mobile push delivery or matching policy in every backend route.
+# CHAPTER 6 · IMPLEMENTATION | 6.10 Integration verification and evidence needs
+The following checks describe how a reviewer can verify connections between modules. Use separate test accounts and a disposable database. The entries are proposed integration checks and should acquire a dated result only after execution.
+
+% 6.3 | Integration verification scenarios
+Scenario | Evidence to record
+Email onboarding and recovery | OTP arrival, invalid or expired-code handling and successful sign-in after reset
+Location unavailable | Manual state selection and a catalogue load using the selected state
+Checkout and persistence | API order reference, matching history entry and retained cart after a server failure
+Address lifecycle | Create, select, change default, remove and re-open checkout
+Administration | Role-aware access, expected changes to records and visibility in customer views
+Delivery tracking | Consistent status in admin and customer views across reloads
+Native notifications | Permission, valid token registration and receipt on intended devices
+%
+
+For evaluation, retain the app variant, environment classification and expected result with each test. A screenshot is useful for a visible state, while a response and restored record are stronger evidence for state persistence.
+# CHAPTER 7 · RESULTS AND SCREENSHOTS | 7.1 Captured application entry screen
+The repository includes a web screenshot of the QuickCart splash experience. The image shows the project’s cart mark, introductory copy and three benefit cues. It is historical evidence of the onboarding visual design and appears in the project presentation.
+
+! 7.1 | Repository screenshot of the QuickCart splash screen | splash
+
+**Source** · `frontend/assets/images/Screenshot_2026-07-30_000109.png`.
+
+The capture documents one visible state of the project. The startup route also participates in a navigation sequence with sign-in and sign-up actions. Its corresponding source is `frontend/app/splash.tsx`, with the initial redirect in `frontend/app/index.tsx` and shared navigation in `_layout.tsx`.
+# CHAPTER 7 · RESULTS AND SCREENSHOTS | 7.2 Project identity and visible asset evidence
+The project retains older branding and the artwork used by the current application. These files document visual development across the internship and later repository revisions. The asset references in `app.json` identify the artwork applied by the current app configuration.
+
+! 7.2 | QuickCart project banner retained in the asset directory | banner
+
+The banner is a design artifact. Its delivery-time tagline is promotional text and does not provide an operational measurement. The current backend estimates delivery at order creation using a 45-minute offset. The interface branding and the backend estimate therefore represent different kinds of information.
+
+The app configuration currently points to the cart mark for multiple surfaces, including splash and icon display. The file inventory records the separate platform icon assets, placeholder marks and sample product photography along with the branding file shown here.
+# CHAPTER 7 · RESULTS AND SCREENSHOTS | 7.3 Functional results and evidence coverage
+The repository contains all major screens needed to demonstrate the proposed customer and administrator journeys. Code inspection identifies which services handle each step and the automated checks provide evidence for specific frontend rules. Together these results support an academic prototype demonstration and identify what requires integration evidence.
+
+% 7.1 | Feature results and evidence observed
+Area | Evidence available | Verification boundary
+Startup and navigation | Route files and retained splash capture | Native startup requires device testing
+Regional shopping | Location service, manual picker and regional catalogue code | Live geolocation and regional results require execution
+Order fulfilment | Order routes, tracking view and four passing transition tests | End-to-end persistence and backend transition agreement require testing
+Administration | Dashboard and entity management modules | Role and database integration require verification
+Build readiness | Lint and TypeScript checks passed | Release build and distribution were outside these checks
+%
+
+The report uses current files for architecture and code-level behaviours and the historical presentation for the internship timeline. This preserves the evidence for both periods while keeping feature availability separate from deployment readiness.
+# CHAPTER 7 · RESULTS AND SCREENSHOTS | 7.4 Discussion and project learning
+QuickCart links several areas that can be developed in isolation but must work together for a customer. A location choice affects catalogue selection, a cart survives navigation, an address is copied into an order and the order status becomes visible to two distinct roles. The project makes these dependencies explicit through shared services and record identifiers.
+
+The architecture transition is a practical example of maintaining interface behaviour while replacing the data path. Some public interfaces still use names from Firebase, even though their primary implementation sends requests to a Python service. A useful maintenance practice is to trace behaviour from the UI action to its endpoint and collection before interpreting the meaning of an older module name.
+
+The training also connected visual outcomes with reproducible checks. An image demonstrates a specific rendered screen. An order-status test demonstrates the behaviour of a small state model. A backend write and subsequent read demonstrate data durability. Each evidence type answers a different question about whether a feature is ready.
+
+AI assistance was part of the internship role. Human review remains necessary for requirements, domain rules, private data handling and failure states, especially when scaffolding or previous prototypes introduce compatibility paths that survive a migration.
+# CHAPTER 8 · CONCLUSION AND FUTURE ENHANCEMENT | 8.1 Conclusion and limitations
+QuickCart demonstrates a regional grocery-ordering workflow in one TypeScript application and a companion management interface. The current backend offers separate APIs for authentication, catalogue, order, address, user and media operations. The prototype documents an evolution from the earlier Firebase-focused internship design to an active FastAPI and MongoDB service path.
+
+The authorship and internship details are supported by the retained academic material and the completion certificate. The technical description follows the working source. Current automated verification passed for linting, TypeScript and the four status unit tests. The retained screenshot provides limited visual evidence, and a live integration run would be needed to confirm continuity from account creation through database-backed checkout and fulfilment.
+
+Important limitations arise where an optimistic interface can show success during an API failure, where location-based browsing is broader than a confirmed delivery area, and where local support messages simulate a service interaction. Staffed support, payment processing, live courier operations and measured service performance remain outside the evidenced prototype.
+
+The report’s file inventory is designed to support review and handover. It points from each screen, service, route or artifact to the current repo path without embedding implementation listings in the academic chapters.
+# CHAPTER 8 · CONCLUSION AND FUTURE ENHANCEMENT | 8.2 Future enhancement and release criteria
+The first release priority is reliable checkout. Success should depend on a persisted order response, with the cart retained for retry when a request fails. Server-side calculation of prices and stock, validation of service-area coverage, and idempotent order submission would strengthen the order boundary.
+
+The next priority is consistent access control. Apply role and ownership checks at each API boundary, validate the same order transitions on the server and client, and keep private account and fulfilment data scoped to the appropriate users. Centralise verification rules for email OTP operations and improve monitoring of delivery and expiry failures.
+
+% 8.1 | Suggested implementation order for release work
+Priority | Work | Acceptance evidence
+1 | Confirm only persisted orders and preserve retry state | Backend data and UI agree through timeout, retry and reload
+2 | Align server roles, ownership and order status rules | Role-specific and status integration tests pass
+3 | Verify delivery eligibility and media handling | Service-area and upload tests pass in a staged environment
+4 | Harden native builds and notifications | Device checks, tracked push outcomes and release configuration review
+5 | Expand operational features | Approved payment, inventory and support workflow designs
+%
+
+The original internship scope remains the baseline for judging the prototype. Additional operational services should be evaluated with their own requirements, privacy rules and verification evidence.
+# BACK MATTER | References
+@ refs
+# BACK MATTER | Student profile and supporting evidence
+**Ayush** · A45304825002
+
+**Academic programme** · Bachelor of Computer Application, Amity Institute of Information Technology, Amity University Patna.
+
+**Internship** · React Native Developer Intern (AI-Assisted Development), ToonsCode. The completion certificate records 20 June to 2 August 2026.
+
+**Academic supervision** · Dr. Sushant Kumar Dubey, identified in the internship and QuickCart project presentations.
+
+**Training supervision** · Abhishek Kumar Singh, identified on the internship certificate as Instructor. The certificate also names Bikalp Anand as Director.
+
+The project work concerns cross-platform UI, file-based navigation, TypeScript service interfaces, location handling, account and order workflows, and the documentation of backend evolution. The included project title page and academic certificate are prepared for submission and review. The organisation-issued certificate and signed offer letter provide separate placement evidence.
+
+**Submission evidence** · The source set includes progress and presentation materials. No plagiarism report or published-paper proof was supplied with those materials. The academic certification page has signature and date fields for completion by the relevant people.
+# APPENDIX A · REPOSITORY FILE INVENTORY | A.1 Entry points, templates and project records
+@ inventory1
+# APPENDIX A · REPOSITORY FILE INVENTORY | A.2 Backend source and runtime artifacts
+@ inventory2
+# APPENDIX A · REPOSITORY FILE INVENTORY | A.3 Customer routes and configuration
+@ inventory3
+# APPENDIX A · REPOSITORY FILE INVENTORY | A.4 Admin routes and reusable components
+@ inventory4
+# APPENDIX A · REPOSITORY FILE INVENTORY | A.5 Services, utilities and tests
+@ inventory5
+# APPENDIX A · REPOSITORY FILE INVENTORY | A.6 Application images and orphans check
+@ inventory6
