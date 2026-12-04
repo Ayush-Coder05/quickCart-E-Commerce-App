@@ -8,7 +8,7 @@ import { OtpInput } from "../components/auth/OtpInput";
 import { api } from "../utils/api";
 import { resetPasswordWithOtp } from "../utils/auth";
 import { ROUTES } from "../utils/routes";
-import { AuthErrors, validatePassword, validateConfirmPassword } from "../utils/validation";
+import { AuthErrors, validateEmail, validatePassword, validateConfirmPassword } from "../utils/validation";
 
 export default function ResetPasswordScreen() {
   const [step, setStep] = useState<"request" | "reset">("request");
@@ -23,23 +23,27 @@ export default function ResetPasswordScreen() {
   const normalizedEmail = email.trim().toLowerCase();
 
   const handleSendReset = async () => {
-    const emailError = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)
-      ? ""
-      : "Enter a valid email address.";
-
+    const emailError = validateEmail(normalizedEmail);
     setErrors({ email: emailError });
     if (emailError) return;
 
     try {
       setLoading(true);
-      await api.post("/api/auth/send-otp", { email: normalizedEmail });
+      await api.post("/api/auth/send-reset-otp", { email: normalizedEmail });
+      setOtp("");
+      setResetKey((key) => key + 1);
       Alert.alert(
         "Verification Code Sent",
         `We have sent a 6-digit reset code to ${normalizedEmail}. Please check your inbox and spam folder.`
       );
       setStep("reset");
     } catch (error: any) {
-      Alert.alert("Error", error?.message || "Could not send the reset code. Please try again.");
+      if (error?.status === 404) {
+        setErrors({ email: error.message });
+        setStep("request");
+      } else {
+        Alert.alert("Error", error?.message || "Could not send the reset code. Please try again.");
+      }
     } finally {
       setLoading(false);
     }
@@ -91,6 +95,7 @@ export default function ResetPasswordScreen() {
           <AuthField
             label="Email address"
             value={email}
+            editable={!loading}
             onChangeText={(val) => {
               setEmail(val);
               if (errors.email) setErrors((e) => ({ ...e, email: "" }));
@@ -120,7 +125,7 @@ export default function ResetPasswordScreen() {
         <>
           <View style={styles.emailBadge}>
             <Text style={styles.emailBadgeText}>{normalizedEmail}</Text>
-            <TouchableOpacity onPress={() => setStep("request")}>
+            <TouchableOpacity onPress={() => setStep("request")} disabled={loading}>
               <Text style={styles.changeLink}>Change</Text>
             </TouchableOpacity>
           </View>

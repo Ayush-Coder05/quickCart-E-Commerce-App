@@ -4,7 +4,7 @@
 
 import { API_BASE_URL, api } from "../utils/api";
 
-function normalizeProductImageUrl(rawUrl?: string): string {
+export function normalizeProductImageUrl(rawUrl?: string): string {
   if (!rawUrl) return "";
   const trimmed = String(rawUrl).trim();
   if (trimmed.startsWith("/photo-") || trimmed.startsWith("photo-")) {
@@ -63,11 +63,8 @@ export interface FirestoreProduct {
   updatedAt?: number;
 }
 
-export interface StateContent {
-  banners: FirestoreBanner[];
-  categories: FirestoreCategory[];
-  products: FirestoreProduct[];
-}
+const CATALOG_REQUEST_TIMEOUT_MS = 8_000;
+const PRODUCT_REFRESH_INTERVAL_MS = 10_000;
 
 const CATEGORY_COLORS = [
   "#22C55E",
@@ -121,31 +118,20 @@ function defaultBanners(stateName: string): FirestoreBanner[] {
   ];
 }
 
-function categoriesFromProducts(products: FirestoreProduct[]): FirestoreCategory[] {
-  const seen = new Map<string, FirestoreCategory>();
-
-  products.forEach((product) => {
-    if (seen.has(product.categoryId)) return;
-    const index = seen.size;
-    seen.set(product.categoryId, {
-      id: product.categoryId,
-      name: product.categoryName || product.categoryId,
-      icon: CATEGORY_ICONS[normalizeId(product.categoryName)] || "Cart",
-      color: CATEGORY_COLORS[index % CATEGORY_COLORS.length],
-      order: index + 1,
-      isActive: false,
-      hasPage: false,
-      isVisible: false,
-    });
-  });
-
-  return Array.from(seen.values());
+async function getCatalog<T>(url: string): Promise<T> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), CATALOG_REQUEST_TIMEOUT_MS);
+  try {
+    return await api.get<T>(url, controller.signal);
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 export async function getStateBanners(stateName: string): Promise<FirestoreBanner[]> {
   try {
     const queryParam = stateName ? `?stateName=${encodeURIComponent(stateName)}` : "";
-    const res = await api.get<{ success: boolean; banners: any[] }>(`/api/banners${queryParam}`);
+    const res = await getCatalog<{ banners: any[] }>(`/api/banners${queryParam}`);
     if (res?.banners && res.banners.length > 0) {
       return res.banners.map((b: any) => ({
         id: b.id || b._id,
@@ -163,9 +149,9 @@ export async function getStateBanners(stateName: string): Promise<FirestoreBanne
   return defaultBanners(stateName);
 }
 
-export async function getStateCategories(stateName: string): Promise<FirestoreCategory[]> {
+export async function getStateCategories(): Promise<FirestoreCategory[]> {
   try {
-    const res = await api.get<{ success: boolean; categories: any[] }>("/api/categories");
+    const res = await getCatalog<{ categories: any[] }>("/api/categories");
     if (res?.categories && res.categories.length > 0) {
       return res.categories.map((c: any, index: number) => ({
         id: c.id || c._id,
@@ -184,73 +170,64 @@ export async function getStateCategories(stateName: string): Promise<FirestoreCa
   return [];
 }
 
-export async function getStateProducts(stateName: string): Promise<FirestoreProduct[]> {
-  try {
-    const queryParam = stateName ? `?stateName=${encodeURIComponent(stateName)}&limit=200` : "?limit=200";
-    const res = await api.get<{ success: boolean; products: any[] }>(`/api/products${queryParam}`);
-    if (res?.products && Array.isArray(res.products) && res.products.length > 0) {
-      return res.products.map((p: any) => ({
-        id: p.id || p._id,
-        stateName: p.stateName || stateName,
-        stateId: p.stateId || normalizeId(p.stateName || stateName),
-        city: p.city || "",
-        categoryId: p.categoryId || "general",
-        categoryName: p.categoryName || "General",
-        title: p.title || p.name || "",
-        description: p.description || "",
-        tags: Array.isArray(p.tags) ? p.tags : [],
-        rating: Number(p.rating ?? 4.5),
-        price: Number(p.price ?? 0),
-        label: p.label,
-        availability: normalizeAvailability(p.availability),
-        imageUrl: normalizeProductImageUrl(p.imageUrl),
-        emoji: p.emoji || "Bag",
-        updatedAt: p.updatedAt ? new Date(p.updatedAt).getTime() : undefined,
-      }));
-    }
-  } catch (err) {
-    console.warn("[firestoreService] MongoDB products fetch error:", err);
+async function getStateProducts(stateName: string): Promise<FirestoreProduct[]> {
+  const queryParam = stateName ? `?stateName=${encodeURIComponent(stateName)}&limit=200` : "?limit=200";
+  const res = await getCatalog<{ products: any[] }>(`/api/products${queryParam}`);
+  if (!Array.isArray(res?.products)) {
+    throw new Error("Invalid product catalog response");
   }
-  return [];
+  return res.products.map((p) => ({
+    id: p.id || p._id,
+    stateName: p.stateName || stateName,
+    stateId: p.stateId || normalizeId(p.stateName || stateName),
+    city: p.city || "",
+    categoryId: p.categoryId || "general",
+    categoryName: p.categoryName || "General",
+    title: p.title || p.name || "",
+    description: p.description || "",
+    tags: Array.isArray(p.tags) ? p.tags : [],
+    rating: Number(p.rating ?? 4.5),
+    price: Number(p.price ?? 0),
+    label: p.label,
+    availability: normalizeAvailability(p.availability),
+    imageUrl: normalizeProductImageUrl(p.imageUrl),
+    emoji: p.emoji || "Bag",
+    updatedAt: p.updatedAt ? new Date(p.updatedAt).getTime() : undefined,
+  }));
 }
 
-export async function getStateContent(stateName: string): Promise<StateContent> {
-  const [bannersResult, categoriesResult, productsResult] = await Promise.allSettled([
-    getStateBanners(stateName),
-    getStateCategories(stateName),
-    getStateProducts(stateName),
-  ]);
-
-  const rawBanners = bannersResult.status === "fulfilled" ? bannersResult.value : [];
-  const rawCategories = categoriesResult.status === "fulfilled" ? categoriesResult.value : [];
-  const products = productsResult.status === "fulfilled" ? productsResult.value : [];
-
-  const banners = rawBanners.length > 0 ? rawBanners : defaultBanners(stateName);
-  const categories = rawCategories.length > 0 ? rawCategories : categoriesFromProducts(products);
-
-  return { banners, categories, products };
-}
-
-export function subscribeToStateProducts(stateName: string, callback: (products: FirestoreProduct[]) => void): () => void {
-  let isMounted = true;
+export function subscribeToStateProducts(
+  stateName: string,
+  onProducts: (products: FirestoreProduct[]) => void,
+  onError: () => void,
+) {
+  let active = true;
+  let timer: ReturnType<typeof setTimeout> | undefined;
 
   const sync = async () => {
+    timer = undefined;
     try {
       const products = await getStateProducts(stateName);
-      if (isMounted && products && products.length > 0) {
-        callback(products);
-      }
-    } catch (err) {
-      console.warn("[subscribeToStateProducts] fetch error:", err);
+      if (active) onProducts(products);
+    } catch {
+      if (active) onError();
+    } finally {
+      if (active) timer = setTimeout(sync, PRODUCT_REFRESH_INTERVAL_MS);
     }
   };
 
-  sync();
-  const timer = setInterval(sync, 10000);
+  void sync();
 
-  return () => {
-    isMounted = false;
-    clearInterval(timer);
+  return {
+    retry: () => {
+      if (!active || timer === undefined) return;
+      clearTimeout(timer);
+      void sync();
+    },
+    unsubscribe: () => {
+      active = false;
+      clearTimeout(timer);
+    },
   };
 }
 

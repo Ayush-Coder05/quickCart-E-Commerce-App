@@ -20,10 +20,11 @@ async def lifespan(app: FastAPI):
     # Test MongoDB connection on startup
     try:
         await db.command("ping")
+        await db.users.create_index("email", unique=True)
         print("\n🚀 QuickCart Python FastAPI server starting up...")
-        print("✅ MongoDB Connected: mongodb://127.0.0.1:27017/quickcart\n")
+        print(f"✅ MongoDB connected to database '{db.name}'\n")
     except Exception as e:
-        print(f"❌ MongoDB connection error: {e}")
+        print(f"❌ MongoDB initialization error: {e}")
     yield
 
 app = FastAPI(
@@ -61,7 +62,7 @@ async def health_check():
     return {
         "status": "ok",
         "service": "QuickCart Python FastAPI Backend",
-        "database": "MongoDB (quickcart)",
+        "database": f"MongoDB ({db.name})",
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
 

@@ -6,7 +6,7 @@ import { AuthCard } from "../components/auth/AuthCard";
 import { AuthField } from "../components/auth/AuthField";
 import { OtpInput } from "../components/auth/OtpInput";
 import { registerUserWithEmail } from "../utils/auth";
-import { callSendOtp, callVerifyOtp } from "../utils/otpService";
+import { callSendOtp } from "../utils/otpService";
 import { registrationStore } from "../utils/registrationStore";
 import { ROUTES } from "../utils/routes";
 import { validateOtp } from "../utils/validation";
@@ -62,8 +62,8 @@ export default function OtpVerificationScreen() {
     return () => { if (timerRef.current) clearInterval(timerRef.current); };
   }, [startCooldown]);
 
-  // ── Verify OTP - calls Cloud Function, registers user on success ──────────
   const handleVerifyOtp = async () => {
+    if (verifying || resending) return;
     // Client-side format check first
     const formatError = validateOtp(otp);
     if (formatError) {
@@ -99,20 +99,12 @@ export default function OtpVerificationScreen() {
       setVerifying(true);
       setStatusMsg("");
 
-      // 1. Verify OTP via server (checks expiry, used-flag, attempts)
-      await callVerifyOtp(email, otp.trim());
-
-      // 2. OTP verified - now create the Firebase Auth account
-      setStatusMsg("Email verified! Creating your account...");
       setIsError(false);
-
-      await registerUserWithEmail(name || "QuickCart User", email, finalPassword, mobile || undefined);
+      await registerUserWithEmail(name || "QuickCart User", email, finalPassword, otp, mobile || undefined);
       registrationStore.clear();
 
-      // 3. Navigate - stack replace prevents back to OTP / signup / login
       router.replace(ROUTES.permissionFlow);
     } catch (err: any) {
-      console.error("handleVerifyOtp error:", err);
       const msg:  string = err?.message ?? "Verification failed. Please try again.";
       const code: string = err?.code ?? "";
 
@@ -130,32 +122,26 @@ export default function OtpVerificationScreen() {
       } else if (code === "unauthenticated" || msg.toLowerCase().includes("invalid otp") || msg.includes("Incorrect OTP")) {
         setOtpError(msg || "Incorrect OTP. Please try again.");
         setStatusMsg(msg || "Incorrect OTP. Please try again.");
-      } else if (code === "not-found" || msg.includes("No OTP was sent")) {
-        setOtpError("No OTP found. Please go back and request a new one.");
-        setStatusMsg("No OTP found.");
-      } else if (msg.includes("auth/email-already-in-use")) {
-        setStatusMsg("");
-        Alert.alert(
-          "Email already registered",
-          "An account with this email already exists. Please sign in instead.",
-          [{ text: "Sign in", onPress: () => router.replace(ROUTES.login) }]
-        );
+      } else if (code === "not-found" || msg.includes("No OTP was requested")) {
+        setOtpError("Request a new verification code.");
+        setStatusMsg("Tap 'Resend Verification Code' to request a new code.");
+      } else if (code === "auth/email-already-in-use") {
+        setStatusMsg("An account with this email already exists. Please sign in.");
+        Alert.alert("Email already registered", "Please sign in.", [
+          { text: "Sign in", onPress: () => router.replace(ROUTES.login) },
+        ]);
       } else if (code === "internal" || code === "network-error" || msg.includes("network") || msg.includes("Failed to fetch")) {
-        Alert.alert("Network error", "Check your connection and try again.");
-        setStatusMsg("Network error. Please try again.");
+        setStatusMsg("Could not reach the QuickCart backend. Check your connection and try again.");
       } else {
-        setOtpError(msg || "Verification failed. Please try again.");
-        setStatusMsg(msg || "Verification failed. Please try again.");
-        Alert.alert("Verification Failed", msg || "Please try again.");
+        setStatusMsg(msg);
       }
     } finally {
       setVerifying(false);
     }
   };
 
-  // ── Resend OTP - calls Cloud Function again, resets timer ────────────────
   const handleResend = async () => {
-    if (!canResend) return;
+    if (!canResend || verifying || resending) return;
     try {
       setResending(true);
       setOtpError("");

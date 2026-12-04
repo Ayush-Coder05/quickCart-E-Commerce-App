@@ -27,31 +27,33 @@ const MUTED = "#6B7280";
 export default function SearchScreen() {
   const insets = useSafeAreaInsets();
   const [query, setQuery] = useState("");
-  const [products, setProducts] = useState<FirestoreProduct[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [catalog, setCatalog] = useState<{ stateName: string; products: FirestoreProduct[] | null } | null>(null);
   const [selectedState, setSelectedState] = useState(stateStore.current);
+  const currentCatalog = catalog?.stateName === selectedState ? catalog : null;
+  const loading = Boolean(selectedState && !currentCatalog);
 
   useEffect(() => stateStore.subscribe(setSelectedState), []);
 
   useEffect(() => {
-    if (!selectedState) {
-      setLoading(false);
-      return;
-    }
-    const unsub = subscribeToStateProducts(selectedState, (items) => {
-      setProducts(items);
-      setLoading(false);
-    });
-    return unsub;
+    if (!selectedState) return;
+    const { unsubscribe } = subscribeToStateProducts(
+      selectedState,
+      (products) => setCatalog({ stateName: selectedState, products }),
+      () => setCatalog((previous) => previous?.stateName === selectedState
+        ? previous
+        : { stateName: selectedState, products: null }),
+    );
+    return unsubscribe;
   }, [selectedState]);
 
   const filtered = useMemo(() => {
+    const products = currentCatalog?.products ?? [];
     const needle = query.trim().toLowerCase();
     if (!needle) return products;
     return products.filter((item) =>
       `${item.title} ${item.label ?? ""} ${item.categoryName ?? ""} ${item.categoryId ?? ""}`.toLowerCase().includes(needle),
     );
-  }, [products, query]);
+  }, [currentCatalog, query]);
 
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
@@ -92,7 +94,9 @@ export default function SearchScreen() {
           ListEmptyComponent={
             <View style={styles.center}>
               <Ionicons name="search-outline" size={44} color="#D1D5DB" />
-              <Text style={styles.emptyTitle}>No products found</Text>
+              <Text style={styles.emptyTitle}>
+                {currentCatalog?.products === null ? "Couldn’t load products" : "No products found"}
+              </Text>
               <Text style={styles.emptyText}>Try a different name or change your state.</Text>
             </View>
           }

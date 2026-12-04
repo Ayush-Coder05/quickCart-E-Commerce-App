@@ -4,7 +4,7 @@
     "slug": "quickCart",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/images/cart-logo.png",
+    "icon": "./assets/images/quickcart-app-icon.png",
     "scheme": "quickcart",
     "userInterfaceStyle": "light",
     "ios": {
@@ -14,9 +14,8 @@
       "package": "com.ayushcoder05.quickcart",
       "adaptiveIcon": {
         "backgroundColor": "#FFFFFF",
-        "foregroundImage": "./assets/images/cart-logo.png",
-        "backgroundImage": "./assets/images/android-icon-background.png",
-        "monochromeImage": "./assets/images/android-icon-monochrome.png"
+        "foregroundImage": "./assets/images/quickcart-adaptive-icon.png",
+        "monochromeImage": "./assets/images/quickcart-adaptive-icon.png"
       },
       "predictiveBackGestureEnabled": false,
       "softwareKeyboardLayoutMode": "resize",

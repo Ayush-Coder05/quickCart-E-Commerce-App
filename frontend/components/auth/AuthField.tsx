@@ -15,6 +15,7 @@ interface AuthFieldProps {
   value: string;
   onChangeText: (value: string) => void;
   error?: string;
+  editable?: boolean;
   placeholder?: string;
   keyboardType?: KeyboardTypeOptions;
   autoCapitalize?: TextInputProps["autoCapitalize"];
@@ -28,6 +29,7 @@ export function AuthField({
   value,
   onChangeText,
   error,
+  editable,
   placeholder,
   keyboardType = "default",
   autoCapitalize = "none",
@@ -44,6 +46,7 @@ export function AuthField({
       <View style={[styles.inputRow, error ? styles.inputRowError : null]}>
         <TextInput
           value={value}
+          editable={editable}
           onChangeText={onChangeText}
           placeholder={placeholder}
           placeholderTextColor="#9CA3AF"

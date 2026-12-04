@@ -31,7 +31,8 @@ import {
   FirestoreBanner,
   FirestoreCategory,
   FirestoreProduct,
-  getStateContent,
+  getStateBanners,
+  getStateCategories,
   subscribeToStateProducts,
 } from "../services/firestoreService";
 import { stateStore } from "../utils/stateStore";
@@ -51,6 +52,20 @@ const ACCENT_COLOR = "#FFC200"; // Flipkart Minutes Yellow
 const BG_COLOR = "#F3F4F6";      // Light Gray App Background
 const TEXT_DARK = "#1F2937";
 const TEXT_MUTED = "#6B7280";
+
+interface CatalogContent {
+  banners: FirestoreBanner[];
+  categories: FirestoreCategory[];
+  products: FirestoreProduct[] | null;
+  loadFailed: boolean;
+}
+
+const EMPTY_CATALOG: CatalogContent = {
+  banners: [],
+  categories: [],
+  products: null,
+  loadFailed: false,
+};
 
 function BannerSlide({ item }: { item: FirestoreBanner }) {
   const colors: readonly [string, string, ...string[]] = (() => {
@@ -270,12 +285,10 @@ export default function HomeScreen() {
   const [isAccountModalVisible, setIsAccountModalVisible] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
 
-  const [loading, setLoading] = useState(true);
-  const [error, setError]     = useState<string | null>(null);
-
-  const [banners, setBanners]       = useState<FirestoreBanner[]>([]);
-  const [categories, setCategories] = useState<FirestoreCategory[]>([]);
-  const [products, setProducts]     = useState<FirestoreProduct[]>([]);
+  const [catalog, setCatalog] = useState<(CatalogContent & { stateName: string }) | null>(null);
+  const { banners, categories, products, loadFailed } =
+    catalog?.stateName === currentState ? catalog : EMPTY_CATALOG;
+  const retryProducts = useRef<(() => void) | null>(null);
 
   const [selectedCat, setSelectedCat] = useState("all");
   const [search, setSearch]           = useState("");
@@ -308,63 +321,48 @@ export default function HomeScreen() {
   const [bannerIdx, setBannerIdx]     = useState(0);
   const bannerRef = useRef<FlatList>(null);
 
-  const fetchContent = useCallback(async () => {
-    if (!stateHydrated) {
-      setLoading(true);
-      return;
-    }
-
-    if (!currentState) {
-      setLoading(false);
-      const token = await getAuthToken();
-      if (!token) {
-        router.replace(ROUTES.login);
-      } else {
-        router.replace(ROUTES.permissionFlow);
-      }
-      return;
-    }
-    try {
-      setLoading(true);
-      setError(null);
-      const data = await getStateContent(currentState);
-      setBanners(data.banners.filter(b => b.id !== "b1" && !b.title.includes("Local Services")));
-      setCategories(data.categories);
-      if (data.products && data.products.length > 0) {
-        setProducts(data.products);
-        setProductsLoaded(true);
-        cartStore.syncWithProducts(data.products);
-      }
-    } catch (err) {
-      setError("Failed to load state content.");
-    } finally {
-      setLoading(false);
-    }
-  }, [currentState, stateHydrated]);
-
   useFocusEffect(
     useCallback(() => {
-      fetchContent();
-    }, [fetchContent])
-  );
+      if (!stateHydrated) return;
 
-  const [productsLoaded, setProductsLoaded] = useState(false);
-
-  useEffect(() => {
-    if (!stateHydrated || !currentState) return;
-    
-    const unsubscribe = subscribeToStateProducts(currentState, (liveProducts) => {
-      if (liveProducts && liveProducts.length > 0) {
-        setProducts(liveProducts);
-        setProductsLoaded(true);
-        cartStore.syncWithProducts(liveProducts);
-      } else {
-        setProductsLoaded(true);
+      let active = true;
+      if (!currentState) {
+        void getAuthToken().catch(() => null).then((token) => {
+          if (active) router.replace(token ? ROUTES.permissionFlow : ROUTES.login);
+        });
+        return () => { active = false; };
       }
-    });
 
-    return unsubscribe;
-  }, [currentState, stateHydrated]);
+      setCatalog((previous) => previous?.stateName === currentState
+        ? { ...previous, loadFailed: false }
+        : { ...EMPTY_CATALOG, stateName: currentState });
+
+      const updateCatalog = (update: Partial<CatalogContent>) => {
+        if (!active) return;
+        setCatalog((previous) => previous?.stateName === currentState ? { ...previous, ...update } : previous);
+      };
+
+      const { retry, unsubscribe } = subscribeToStateProducts(
+        currentState,
+        (liveProducts) => {
+          updateCatalog({ products: liveProducts, loadFailed: false });
+          if (liveProducts.length > 0) void cartStore.syncWithProducts(liveProducts);
+        },
+        () => updateCatalog({ loadFailed: true }),
+      );
+      retryProducts.current = retry;
+      void getStateBanners(currentState).then((items) => {
+        updateCatalog({ banners: items.filter((item) => item.id !== "b1" && !item.title.includes("Local Services")) });
+      });
+      void getStateCategories().then((items) => updateCatalog({ categories: items }));
+
+      return () => {
+        active = false;
+        retryProducts.current = null;
+        unsubscribe();
+      };
+    }, [currentState, stateHydrated]),
+  );
 
   // Auto-scroll banner
   useEffect(() => {
@@ -384,7 +382,7 @@ export default function HomeScreen() {
 
   // Memoized: only recomputes when products/selectedCat/search actually change
   const filtered = useMemo(() => {
-    return products.filter((p) => {
+    return (products ?? []).filter((p) => {
       // 1. Search text filter
       const q = search.trim().toLowerCase();
       if (q) {
@@ -451,6 +449,10 @@ export default function HomeScreen() {
   const handleChangeState = () => {
     router.push(ROUTES.statePicker);
   };
+  const handleRetry = () => {
+    setCatalog((previous) => previous?.stateName === currentState ? { ...previous, loadFailed: false } : previous);
+    retryProducts.current?.();
+  };
 
   const ListHeader = useMemo(() => (
     <>
@@ -515,31 +517,15 @@ export default function HomeScreen() {
         <Text style={styles.sectionTitle}>
           {selectedCat === "all" ? "Fresh Recommendations" : validCategories.find(c => c.id === selectedCat)?.name}
         </Text>
-        <Text style={styles.sectionCount}>{filtered.length} items</Text>
+        {products !== null && <Text style={styles.sectionCount}>{filtered.length} items</Text>}
       </View>
     </>
-  ), [banners, bannerIdx, validCategories, selectedCat, search, filtered.length, onSelectCat]);
+  ), [banners, bannerIdx, validCategories, selectedCat, search, products, filtered.length, onSelectCat]);
 
-  if (loading || !productsLoaded) {
+  if (!stateHydrated || !currentState) {
     return (
       <View style={[styles.screen, styles.centerContent]}>
         <ActivityIndicator size="large" color={PRIMARY_COLOR} />
-        <Text style={styles.loadingText}>Loading fresh products from {currentState}...</Text>
-      </View>
-    );
-  }
-
-  if (error) {
-    return (
-      <View style={[styles.screen, styles.centerContent]}>
-        <Text style={styles.emptyEmoji}>!</Text>
-        <Text style={styles.emptyText}>{error}</Text>
-        <Pressable onPress={fetchContent} style={styles.retryBtn}>
-          <Text style={styles.retryBtnText}>Retry</Text>
-        </Pressable>
-        <Pressable onPress={handleChangeState} style={{ marginTop: 12 }}>
-          <Text style={{ color: TEXT_MUTED, fontWeight: "600" }}>Change State</Text>
-        </Pressable>
       </View>
     );
   }
@@ -608,14 +594,32 @@ export default function HomeScreen() {
         ListHeaderComponent={ListHeader}
         ListEmptyComponent={
           <View style={styles.emptyState}>
-            <Text style={styles.emptyEmoji}>No items</Text>
-            <Text style={styles.emptyText}>
-              {search.length > 0 
-                ? `No matches for "${search}".` 
-                : selectedCat !== "all" 
-                  ? "No products available in this category." 
-                  : "No products available yet."}
-            </Text>
+            {products === null ? (
+              loadFailed ? (
+                <>
+                  <Text style={styles.emptyText}>Couldn’t load products from {currentState}.</Text>
+                  <Pressable onPress={handleRetry} style={styles.retryBtn}>
+                    <Text style={styles.retryBtnText}>Retry</Text>
+                  </Pressable>
+                </>
+              ) : (
+                <>
+                  <ActivityIndicator color={PRIMARY_COLOR} />
+                  <Text style={styles.loadingText}>Loading fresh products from {currentState}...</Text>
+                </>
+              )
+            ) : (
+              <>
+                <Text style={styles.emptyEmoji}>No items</Text>
+                <Text style={styles.emptyText}>
+                  {search.length > 0
+                    ? `No matches for "${search}".`
+                    : selectedCat !== "all"
+                      ? "No products available in this category."
+                      : "No products available yet."}
+                </Text>
+              </>
+            )}
           </View>
         }
         showsVerticalScrollIndicator={false}

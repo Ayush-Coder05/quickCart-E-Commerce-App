@@ -5,7 +5,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { requireOptionalNativeModule } from "expo";
-import { Stack, router } from "expo-router";
+import { Stack, router, useSegments } from "expo-router";
 import { useEffect, useRef } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { ROUTES } from "../utils/routes";
@@ -15,6 +15,7 @@ const DevMenuPreferences = requireOptionalNativeModule("DevMenuPreferences");
 
 export default function RootLayout() {
   const authChecked = useRef(false);
+  const [section] = useSegments();
 
   useEffect(() => {
     if (__DEV__) {
@@ -37,6 +38,11 @@ export default function RootLayout() {
       const storedUser = await getStoredUser();
 
       if (token && storedUser) {
+        if (storedUser.role === "admin") {
+          if (section !== "admin") router.replace(ROUTES.adminDashboard);
+          return;
+        }
+
         const savedState = await AsyncStorage.getItem("@quickcart_selected_state").catch(() => null);
         if (savedState) {
           router.replace(ROUTES.home);
@@ -47,7 +53,7 @@ export default function RootLayout() {
     }
 
     checkAuthSession();
-  }, []);
+  }, [section]);
 
   return (
     <Stack screenOptions={{ headerShown: false }}>

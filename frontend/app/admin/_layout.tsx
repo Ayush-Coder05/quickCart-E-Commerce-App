@@ -12,6 +12,8 @@ import { ActivityIndicator, View, Text, StyleSheet } from "react-native";
 import { ROUTES } from "../../utils/routes";
 import { api, getStoredUser } from "../../utils/api";
 
+export const unstable_settings = { initialRouteName: "dashboard" };
+
 export default function AdminLayout() {
   const [checking, setChecking] = useState(true);
   const [isAdmin,  setIsAdmin]  = useState(false);

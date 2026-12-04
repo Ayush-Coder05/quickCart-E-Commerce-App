@@ -5,31 +5,18 @@
 //  - Requests permission after successful login
 //  - Sets up Android notification channel for FCM
 //  - Gracefully handles denied / simulator / web / Expo Go environments
-//
-//  ⚠️  SDK 53 removed Android push token support from Expo Go.
-//      We detect Expo Go at runtime and skip ALL push-related code so the
-//      app can still be tested there without crashing. Push tokens work
-//      normally in a development build or production build.
 // ─────────────────────────────────────────────────────────────────────────────
 
+import { isRunningInExpoGo } from "expo";
 import Constants from "expo-constants";
 import { Platform } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { api } from "../utils/api";
 
-// ── Expo Go detection ─────────────────────────────────────────────────────────
-// `appOwnership === "expo"` → running inside Expo Go
-// All other values (null / "standalone" / "guest") → dev build or production
-const IS_EXPO_GO = Constants.appOwnership === "expo";
-
-// ── Lazily initialise expo-notifications ─────────────────────────────────────
-// Importing the module at the top level causes Expo Go to crash on SDK 53+
-// because it tries to register a push-token listener on import.
-// We import it conditionally so the crash never happens in Expo Go.
+// expo-notifications warns in Expo Go as soon as its entry point loads.
 let Notifications: typeof import("expo-notifications") | null = null;
 
-if (!IS_EXPO_GO) {
-  // Dynamic require keeps the module out of the Expo Go bundle evaluation path
+if (Platform.OS !== "web" && !isRunningInExpoGo()) {
   Notifications = require("expo-notifications") as typeof import("expo-notifications");
 
   // Configure foreground notification behaviour only when the module is available
@@ -56,8 +43,7 @@ export type NotificationPermissionStatus =
 
 /** Read the current notification permission status without prompting. */
 export async function getNotificationStatus(): Promise<NotificationPermissionStatus> {
-  // Push notifications are not supported on web or Expo Go
-  if (Platform.OS === "web" || IS_EXPO_GO || !Notifications) return "unavailable";
+  if (!Notifications) return "unavailable";
 
   try {
     const { status } = await Notifications.getPermissionsAsync();
@@ -77,13 +63,13 @@ export async function getNotificationStatus(): Promise<NotificationPermissionSta
  * - On Android 13+ (API 33+) this triggers the OS permission dialog.
  * - On Android < 13 notifications are granted by default; we still set up
  *   the notification channel so FCM messages display correctly.
- * - Silently returns "unavailable" in Expo Go (SDK 53+) to avoid crashing.
+ * - Returns "unavailable" in Expo Go and on web.
  * - Always resolves (never throws) - denial is a valid, handled outcome.
  *
  * @returns The resulting permission status
  */
 export async function requestNotificationPermission(): Promise<NotificationPermissionStatus> {
-  if (Platform.OS === "web" || IS_EXPO_GO || !Notifications) return "unavailable";
+  if (!Notifications) return "unavailable";
 
   try {
     // ── Android: set up notification channel first ─────────────────────────
@@ -135,7 +121,7 @@ export async function requestNotificationPermission(): Promise<NotificationPermi
  * to enable server-side push targeting.
  */
 export async function getExpoPushToken(): Promise<string | null> {
-  if (Platform.OS === "web" || IS_EXPO_GO || !Notifications) return null;
+  if (!Notifications) return null;
 
   try {
     const status = await getNotificationStatus();
@@ -166,15 +152,15 @@ export async function saveExpoPushToken(uid: string): Promise<void> {
 }
 
 /**
- * Schedule an immediate local push notification on the current device.
+ * Schedule an immediate local notification on the current device.
  * Used to notify the customer that their order was auto-confirmed.
- * Silently no-ops in Expo Go.
+ * Silently no-ops in Expo Go and on web.
  */
 export async function sendLocalOrderNotification(
   title: string,
   body:  string,
 ): Promise<void> {
-  if (IS_EXPO_GO || !Notifications) return;
+  if (!Notifications) return;
   try {
     await Notifications.scheduleNotificationAsync({
       content: { title, body, sound: true },

@@ -96,6 +96,27 @@ async def get_orders(user: dict = Depends(get_current_user_optional)):
     orders = await db.orders.find(query).sort("createdAt", -1).to_list(200)
     return {"success": True, "orders": serialize_mongo(orders)}
 
+
+async def add_catalog_images(items: list[dict]) -> None:
+    product_ids = {item["id"] for item in items if isinstance(item.get("id"), str) and item["id"]}
+    if not product_ids:
+        return
+
+    query = {"id": {"$in": list(product_ids)}}
+    object_ids = [ObjectId(product_id) for product_id in product_ids if ObjectId.is_valid(product_id)]
+    if object_ids:
+        query = {"$or": [query, {"_id": {"$in": object_ids}}]}
+
+    products = await db.products.find(query, {"id": 1, "imageUrl": 1, "updatedAt": 1}).to_list(length=None)
+    products_by_id = {str(product["_id"]): product for product in products}
+    products_by_id.update({product["id"]: product for product in products if isinstance(product.get("id"), str)})
+
+    for item in items:
+        product = products_by_id.get(item.get("id"))
+        if product and product.get("imageUrl"):
+            item["productImage"] = {"url": product["imageUrl"], "updatedAt": product.get("updatedAt")}
+
+
 @router.get("/{order_id}")
 async def get_order_by_id(order_id: str, user: dict = Depends(get_current_user)):
     order = await db.orders.find_one({"orderId": order_id})
@@ -105,8 +126,8 @@ async def get_order_by_id(order_id: str, user: dict = Depends(get_current_user))
     if user.get("role") != "admin" and order.get("userId") != str(user["_id"]):
         raise HTTPException(status_code=403, detail="Forbidden")
 
-    order["_id"] = str(order["_id"])
-    return {"success": True, "order": order}
+    await add_catalog_images(order.get("items") or [])
+    return {"success": True, "order": serialize_mongo(order)}
 
 @router.patch("/{order_id}/status")
 async def update_order_status(order_id: str, req: StatusUpdateRequest, user: dict = Depends(get_current_user_optional)):

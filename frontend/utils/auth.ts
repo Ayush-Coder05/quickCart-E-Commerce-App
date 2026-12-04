@@ -32,6 +32,7 @@ export async function registerUserWithEmail(
   fullName: string,
   email: string,
   password: string,
+  otp: string,
   mobile?: string,
 ): Promise<string> {
   const normalizedEmail = email.trim().toLowerCase();
@@ -40,6 +41,7 @@ export async function registerUserWithEmail(
     fullName: fullName.trim(),
     email: normalizedEmail,
     password: password.trim(),
+    otp: otp.trim(),
     mobile: mobile ? mobile.trim() : "",
   });
 
@@ -60,15 +62,10 @@ export async function userExistsByEmail(email: string): Promise<boolean> {
   const normalizedEmail = email.trim().toLowerCase();
   if (!normalizedEmail) return false;
 
-  try {
-    const res = await api.post<{ success: boolean; exists: boolean }>("/api/auth/check-email", {
-      email: normalizedEmail,
-    });
-    return Boolean(res.exists);
-  } catch (err) {
-    console.warn("MongoDB check-email failed:", err);
-    return false;
-  }
+  const res = await api.post<{ success: boolean; exists: boolean }>("/api/auth/check-email", {
+    email: normalizedEmail,
+  });
+  return res.exists;
 }
 
 /**
@@ -144,16 +141,6 @@ export async function logoutUser(): Promise<void> {
 }
 
 // ── Legacy compatibility stubs ──────────────────────────────────────────────
-
-export async function registerUser(fullName: string, mobile: string, password: string): Promise<boolean> {
-  try {
-    const email = `${mobile}@quickcart.local`;
-    await registerUserWithEmail(fullName, email, password, mobile);
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 export async function findUserByMobile(mobile: string): Promise<User | null> {
   return null;

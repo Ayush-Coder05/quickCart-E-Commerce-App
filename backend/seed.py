@@ -460,9 +460,10 @@ def seed_database():
             "updatedAt": now
         }
     ]
-    db.users.delete_many({})
-    res_users = db.users.insert_many(users)
-    customer_id = str(res_users.inserted_ids[1])
+    for user in users:
+        db.users.update_one({"email": user["email"]}, {"$setOnInsert": user}, upsert=True)
+    customer = db.users.find_one({"email": "customer@quickcart.com"}, {"_id": 1})
+    customer_id = str(customer["_id"])
     print(f"✅ Seeded users (Admin & Demo Customer)")
 
     # 5. Delivery Addresses

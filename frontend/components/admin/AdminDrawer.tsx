@@ -5,9 +5,10 @@
 //  and `activeRoute` props so any admin screen can control it.
 // ─────────────────────────────────────────────────────────────────────────────
 
-import React, { useEffect, useRef } from "react";
+import React, { useCallback, useEffect, useRef } from "react";
 import {
   Animated,
+  BackHandler,
   Dimensions,
   Pressable,
   ScrollView,
@@ -16,7 +17,7 @@ import {
   View,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { router } from "expo-router";
+import { router, useFocusEffect, type Href } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { logoutUser } from "../../utils/auth";
 import { stateStore } from "../../utils/stateStore";
@@ -69,9 +70,19 @@ export function AdminDrawer({ isOpen, onClose, activeRoute }: Props) {
     ]).start();
   }, [isOpen]);
 
+  useFocusEffect(useCallback(() => {
+    if (!isOpen) return;
+
+    const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+      onClose();
+      return true;
+    });
+    return () => subscription.remove();
+  }, [isOpen, onClose]));
+
   const handleNavigate = (route: string) => {
     onClose();
-    setTimeout(() => router.replace(route as any), 50);
+    if (route !== activeRoute) router.navigate(route as Href);
   };
 
   const handleLogout = async () => {

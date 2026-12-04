@@ -1,6 +1,6 @@
 import { Link, router } from "expo-router";
 import { useState } from "react";
-import { Alert, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import { AuthButton } from "../components/auth/AuthButton";
 import { AuthCard } from "../components/auth/AuthCard";
 import { AuthField } from "../components/auth/AuthField";
@@ -27,6 +27,7 @@ export default function CreateAccountScreen() {
 
   const [errors, setErrors] = useState<AuthErrors>({});
   const [loading, setLoading] = useState(false);
+  const [submitError, setSubmitError] = useState("");
 
   const clearError = (field: keyof AuthErrors) => {
     if (errors[field]) setErrors((e) => ({ ...e, [field]: "" }));
@@ -34,6 +35,7 @@ export default function CreateAccountScreen() {
 
   // ── Continue → validate → send OTP → navigate to OTP screen ──────────────
   const handleContinue = async () => {
+    setSubmitError("");
     const cleanPassword = password.trim();
     const cleanConfirm = confirmPassword.trim();
     const nextErrors: AuthErrors = {
@@ -56,7 +58,6 @@ export default function CreateAccountScreen() {
         return;
       }
 
-      // Send real OTP to the user's email via OTP server
       await callSendOtp(normalizedEmail);
 
       const regPayload = {
@@ -74,25 +75,10 @@ export default function CreateAccountScreen() {
       });
     } catch (err: any) {
       const msg: string = err?.message ?? "";
-      
-      // Specifically catch our custom connection error from otpService
-      if (msg.includes("Could not connect to the local OTP server") || msg.includes("Network request failed")) {
-        Alert.alert(
-          "Server Offline",
-          "Could not connect to the local OTP server.\n\nPlease open a new terminal and run:\n  node otp-server.js\nor double-click start-otp-server.bat"
-        );
-      } else if (msg.includes("PERMISSION_DENIED") || msg.includes("Missing or insufficient permissions")) {
-        Alert.alert(
-          "OTP service permissions need publishing",
-          "The OTP server reached Firebase, but Firestore rules are blocking its OTP collection. Publish the updated shared_firestore.rules in Firebase Console, then try again."
-        );
-      } else if (msg.includes("Too many OTP requests") || msg.includes("resource-exhausted")) {
-        Alert.alert(
-          "Too many requests",
-          "You have requested too many OTPs. Please wait a few minutes before trying again."
-        );
+      if (err?.code === "network-error" || msg.includes("Network request failed") || msg.includes("Failed to fetch")) {
+        setSubmitError("Could not reach the QuickCart backend. Check your connection and try again.");
       } else {
-        Alert.alert("Could not send OTP", msg || "Please try again.");
+        setSubmitError(msg || "Could not send the verification code. Please try again.");
       }
     } finally {
       setLoading(false);
@@ -181,6 +167,10 @@ export default function CreateAccountScreen() {
         </Text>
       </View>
 
+      {submitError ? (
+        <Text accessibilityRole="alert" style={styles.submitError}>{submitError}</Text>
+      ) : null}
+
       {/* ── Continue (sends OTP + navigates to verify screen) ─────────── */}
       <AuthButton
         label="Send Verification Code"
@@ -217,6 +207,7 @@ const styles = StyleSheet.create({
     lineHeight: 17,
     textAlign: "center",
   },
+  submitError: { color: "#B91C1C", marginBottom: 12, textAlign: "center" },
   footerText: {
     color:     "#6B7280",
     fontSize:  14,

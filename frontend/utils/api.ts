@@ -31,8 +31,8 @@ function getDefaultApiUrl(): string {
     }
   }
 
-  // Fallback to active LAN IP for physical device or localhost for emulator/desktop
-  return Platform.OS === "android" ? "http://192.168.29.127:5000" : "http://localhost:5000";
+  // Android emulators use 10.0.2.2 to reach the host machine.
+  return Platform.OS === "android" ? "http://10.0.2.2:5000" : "http://localhost:5000";
 }
 
 export const API_BASE_URL = getDefaultApiUrl();
@@ -134,7 +134,7 @@ export async function apiRequest<T = any>(
 }
 
 export const api = {
-  get: <T = any>(url: string) => apiRequest<T>(url, { method: "GET" }),
+  get: <T = any>(url: string, signal?: AbortSignal) => apiRequest<T>(url, { method: "GET", signal }),
   post: <T = any>(url: string, body?: any) =>
     apiRequest<T>(url, { method: "POST", body: body ? JSON.stringify(body) : undefined }),
   put: <T = any>(url: string, body?: any) =>

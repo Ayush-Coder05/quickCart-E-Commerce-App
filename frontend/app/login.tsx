@@ -37,6 +37,7 @@ export default function LoginScreen() {
       setLoading(true);
       const user = await loginUserWithEmail(cleanEmail, cleanPassword);
       if (user.role === "admin") {
+        if (router.canDismiss()) router.dismissAll();
         router.replace(ROUTES.adminDashboard);
       } else {
         router.replace(ROUTES.permissionFlow);

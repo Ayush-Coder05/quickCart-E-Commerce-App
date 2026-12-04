@@ -6,6 +6,7 @@ import { api } from "../../utils/api";
 import { ORDER_STATUS_FLOW, OrderStatus } from "../../utils/orderStatus";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Image } from "expo-image";
+import { normalizeProductImageUrl } from "../../services/firestoreService";
 
 const PRIMARY = "#16A34A";
 const TEXT_DARK = "#1F2937";
@@ -29,6 +30,66 @@ function formatDateTime(timestamp: any) {
   const dateStr = d.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
   const timeStr = d.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", hour12: true });
   return `${dateStr} - ${timeStr}`;
+}
+
+type OrderItem = {
+  id?: string;
+  title?: string;
+  name?: string;
+  imageUrl?: string;
+  image?: string;
+  productImage?: { url: string; updatedAt?: string | number | null };
+  quantity: number;
+  unit?: string;
+  price: number;
+};
+
+function getCatalogImageUrl(image: OrderItem["productImage"]) {
+  const url = normalizeProductImageUrl(image?.url);
+  if (image?.updatedAt == null || !/^https?:\/\//i.test(url)) return url;
+
+  const [path, fragment] = url.split("#", 2);
+  const separator = path.includes("?") ? "&" : "?";
+  return `${path}${separator}t=${encodeURIComponent(image.updatedAt)}${fragment === undefined ? "" : `#${fragment}`}`;
+}
+
+function OrderItemRow({ item }: { item: OrderItem }) {
+  const title = item.title?.trim() || item.name?.trim() || "Product";
+  const catalogImageUrl = getCatalogImageUrl(item.productImage);
+  const savedImageUrl = normalizeProductImageUrl(item.imageUrl?.trim() || item.image);
+  const [failedImages, setFailedImages] = useState(() => new Set<string>());
+  // Fast Refresh can retain the single URL stored by the previous version of this row.
+  const failures = failedImages instanceof Set ? failedImages : undefined;
+  const imageUrl = [catalogImageUrl, savedImageUrl].find((url) => url && !failures?.has(url));
+
+  return (
+    <View style={styles.itemRow}>
+      {imageUrl ? (
+        <Image
+          key={imageUrl}
+          source={{ uri: imageUrl }}
+          style={styles.itemImage}
+          contentFit="cover"
+          onError={() => {
+            setFailedImages((previous) => {
+              const next = new Set(previous instanceof Set ? previous : undefined);
+              next.add(imageUrl);
+              return next;
+            });
+          }}
+        />
+      ) : (
+        <View style={[styles.itemImage, styles.itemImagePlaceholder]}>
+          <Ionicons name="image-outline" size={20} color="#9CA3AF" />
+        </View>
+      )}
+      <View style={styles.itemDetails}>
+        <Text style={styles.itemName} numberOfLines={2}>{title}</Text>
+        <Text style={styles.itemQty}>{item.unit ? `${item.quantity} × ${item.unit}` : `Qty ${item.quantity}`}</Text>
+      </View>
+      <Text style={styles.itemPrice}>₹{item.price * item.quantity}</Text>
+    </View>
+  );
 }
 
 export default function OrderTrackingScreen() {
@@ -183,21 +244,8 @@ export default function OrderTrackingScreen() {
         {/* Items List */}
         <View style={styles.card}>
           <Text style={styles.cardTitle}>Items ({order.items?.length || 0})</Text>
-          {order.items?.map((item: any, i: number) => (
-            <View key={item.id || i} style={styles.itemRow}>
-              {item.image ? (
-                <Image source={{ uri: item.image }} style={styles.itemImage} contentFit="cover" />
-              ) : (
-                <View style={[styles.itemImage, { backgroundColor: GRAY_LIGHT, justifyContent: "center", alignItems: "center" }]}>
-                  <Ionicons name="image-outline" size={20} color="#9CA3AF" />
-                </View>
-              )}
-              <View style={styles.itemDetails}>
-                <Text style={styles.itemName} numberOfLines={2}>{item.name}</Text>
-                <Text style={styles.itemQty}>{item.quantity} x {item.unit}</Text>
-              </View>
-              <Text style={styles.itemPrice}>₹{item.price * item.quantity}</Text>
-            </View>
+          {order.items?.map((item: OrderItem, i: number) => (
+            <OrderItemRow key={item.id || i} item={item} />
           ))}
           <View style={styles.totalRow}>
             <Text style={styles.totalLabel}>Total Amount</Text>
@@ -461,6 +509,11 @@ const styles = StyleSheet.create({
     height: 48,
     borderRadius: 8,
     marginRight: 12,
+  },
+  itemImagePlaceholder: {
+    backgroundColor: GRAY_LIGHT,
+    justifyContent: "center",
+    alignItems: "center",
   },
   itemDetails: { flex: 1 },
   itemName: { fontSize: 14, fontWeight: "600", color: TEXT_DARK, marginBottom: 4 },
