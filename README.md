@@ -64,5 +64,5 @@ npx expo start
 
 | Role | Email | Password |
 | :--- | :--- | :--- |
-| **Customer** | `rajputayush18012004@gmail.com` | `Password123` |
+| **Customer** | `rajputayush18012004@gmail.com` | `raj654321` |
 | **Admin** | `admin@quickcart.com` | `Admin123` |
