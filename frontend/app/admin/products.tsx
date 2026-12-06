@@ -22,7 +22,7 @@ import { Image } from "expo-image";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { api } from "../../utils/api";
+import { API_BASE_URL, api } from "../../utils/api";
 import { ROUTES } from "../../utils/routes";
 import { useAdminQuery } from "../../utils/useAdminQuery";
 import { normalizeProductImageUrl } from "../../services/firestoreService";
@@ -91,7 +91,7 @@ export default function ProductsScreen() {
     name: product.title || product.name || "",
     categoryId: product.categoryId || "",
     description: product.description || "",
-    imageUrl: normalizeProductImageUrl(product.imageUrl),
+    imageUrl: product.imageUrl ?? "",
     emoji: product.emoji || "🛍️",
     price: Number(product.price || 0),
     stock: Number(product.stock ?? 0),
@@ -120,15 +120,14 @@ export default function ProductsScreen() {
   const handleSave = async (data: Record<string, unknown>) => {
     try {
       setSaving(true);
-      let url = String(data.imageUrl ?? "").trim();
-      if (url) {
-        if (url.startsWith("/photo-") || url.startsWith("photo-")) {
-          url = `https://images.unsplash.com/${url.replace(/^\//, "")}`;
-        } else if (url.startsWith("//")) {
-          url = `https:${url}`;
-        } else if (url.includes("/uploads/")) {
-          // Normalize to relative /uploads/ path for portable database storage
-          url = url.substring(url.indexOf("/uploads/"));
+      const draftUrl = String(data.imageUrl ?? "").trim();
+      const imageChanged = !editItem || draftUrl !== editItem.imageUrl.trim();
+      let imageUrl = draftUrl;
+      if (imageChanged) {
+        imageUrl = normalizeProductImageUrl(draftUrl);
+        if (imageUrl.startsWith(`${API_BASE_URL}/uploads/`)) imageUrl = imageUrl.slice(API_BASE_URL.length);
+        if (imageUrl && !/^(https?:\/\/|\/uploads\/|data:image\/)/i.test(imageUrl)) {
+          throw new Error("Choose a photo or enter a valid image link.");
         }
       }
 
@@ -143,7 +142,7 @@ export default function ProductsScreen() {
         categoryId:   String(data.categoryId ?? "").trim(),
         categoryName: String(data.categoryId ?? "").trim(),
         description:  String(data.description ?? "").trim(),
-        imageUrl:     url,
+        ...(imageChanged ? { imageUrl } : {}),
         emoji:        String(data.emoji ?? "").trim(),
         price:        Number(data.price) || 0,
         stock:        Number(data.stock) || 0,
@@ -202,7 +201,7 @@ export default function ProductsScreen() {
         {item.imageUrl ? (
           <Image
             key={`${item.imageUrl}-${item.updatedAt || ''}`}
-            source={{ uri: item.imageUrl }}
+            source={{ uri: normalizeProductImageUrl(item.imageUrl) }}
             style={styles.thumb}
             contentFit="cover"
             cachePolicy="none"
