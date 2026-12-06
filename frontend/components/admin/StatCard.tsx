@@ -3,7 +3,7 @@
 // Dashboard stat card with color accent, icon, and auto-sizing value.
 
 import React from "react";
-import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 
 interface Props {
@@ -12,13 +12,23 @@ interface Props {
   value:    string | number;
   color?:   string;
   loading?: boolean;
+  onPress:  () => void;
 }
 
-export function StatCard({ icon, label, value, color = "#16A34A", loading }: Props) {
+export function StatCard({ icon, label, value, color = "#16A34A", loading, onPress }: Props) {
   return (
-    <View style={[styles.card, { borderLeftColor: color }]}>
-      <View style={[styles.iconBox, { backgroundColor: color + "18" }]}>
-        <Ionicons name={icon} size={20} color={color} />
+    <TouchableOpacity
+      activeOpacity={0.78}
+      accessibilityRole="button"
+      accessibilityLabel={`${label}, ${loading ? "loading" : value}`}
+      onPress={onPress}
+      style={[styles.card, { borderLeftColor: color }]}
+    >
+      <View style={styles.iconRow}>
+        <View style={[styles.iconBox, { backgroundColor: color + "18" }]}>
+          <Ionicons name={icon} size={20} color={color} />
+        </View>
+        <Ionicons name="chevron-forward" size={16} color={color} />
       </View>
       {loading ? (
         <ActivityIndicator size="small" color={color} style={{ marginTop: 10, marginBottom: 6 }} />
@@ -33,7 +43,7 @@ export function StatCard({ icon, label, value, color = "#16A34A", loading }: Pro
         </Text>
       )}
       <Text style={styles.label} numberOfLines={2}>{label}</Text>
-    </View>
+    </TouchableOpacity>
   );
 }
 
@@ -52,13 +62,19 @@ const styles = StyleSheet.create({
     shadowRadius:     6,
     elevation:        3,
   },
+  iconRow: {
+    alignSelf: "stretch",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 10,
+  },
   iconBox:  {
     width:          38,
     height:         38,
     borderRadius:   10,
     alignItems:     "center",
     justifyContent: "center",
-    marginBottom:   10,
   },
   value: {
     fontSize:    22,

@@ -2,7 +2,7 @@
 //
 //  Admin dashboard - MongoDB FastAPI metrics + recent orders + low stock
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -13,14 +13,16 @@ import {
   Text,
   View,
 } from "react-native";
+import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { api } from "../../utils/api";
 import { AdminHeader } from "../../components/admin/AdminHeader";
 import { AdminDrawer } from "../../components/admin/AdminDrawer";
 import { StatCard } from "../../components/admin/StatCard";
 import { formatRupees } from "../../utils/currency";
+import { ROUTES } from "../../utils/routes";
+import { useAdminQuery } from "../../utils/useAdminQuery";
 
 const BG = "#F3F4F6";
 
@@ -34,7 +36,6 @@ interface DashboardStats {
 
 interface RecentOrder {
   id:        string;
-  userId:    string;
   total:     number;
   status:    string;
   createdAt: Date;
@@ -60,63 +61,26 @@ const STATUS_COLORS: Record<string, string> = {
 export default function DashboardScreen() {
   const insets = useSafeAreaInsets();
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [loading,    setLoading]    = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [fetchError, setFetchError] = useState<string | null>(null);
-  const [stats,      setStats]      = useState<DashboardStats | null>(null);
-  const [recentOrders, setRecentOrders] = useState<RecentOrder[]>([]);
-  const [lowStock,     setLowStock]     = useState<LowStockItem[]>([]);
-
-  const fetchData = useCallback(async () => {
-    try {
-      const res = await api.get<{
-        success: boolean;
-        stats: DashboardStats;
-        recentOrders: any[];
-        lowStockItems: any[];
-      }>("/api/orders/stats");
-
-      if (res?.success) {
-        setStats(res.stats);
-        if (Array.isArray(res.recentOrders)) {
-          setRecentOrders(
-            res.recentOrders.map((o) => ({
-              id:        o.orderId || o.id || o._id,
-              userId:    o.userId || "",
-              total:     o.total || 0,
-              status:    o.status || "confirmed",
-              createdAt: o.createdAt ? new Date(o.createdAt) : new Date(),
-              city:      o.deliveryAddress?.city,
-            }))
-          );
-        }
-        if (Array.isArray(res.lowStockItems)) {
-          setLowStock(
-            res.lowStockItems.map((item) => ({
-              id:    item.id || item._id,
-              name:  item.title || item.name || "Unknown",
-              stock: Number(item.stock ?? 0),
-              state: item.stateName || item.state || "",
-            }))
-          );
-        }
-      }
-    } catch (err: any) {
-      console.warn("Dashboard fetch error from MongoDB:", err);
-      setFetchError("Unable to load dashboard statistics.\nPlease check server connection.");
-    }
-  }, []);
-
-  const load = useCallback(async (isRefresh = false) => {
-    if (isRefresh) setRefreshing(true);
-    else setLoading(true);
-    setFetchError(null);
-    await fetchData();
-    setLoading(false);
-    setRefreshing(false);
-  }, [fetchData]);
-
-  useEffect(() => { load(); }, [load]);
+  const { data, failed, loading, refreshing, reload } = useAdminQuery<{
+    success: boolean;
+    stats: DashboardStats;
+    recentOrders: any[];
+    lowStockItems: any[];
+  }>("/api/orders/stats");
+  const stats = data?.stats;
+  const recentOrders: RecentOrder[] = (data?.recentOrders ?? []).map((order) => ({
+    id: order.orderId || order.id || order._id,
+    total: order.total || 0,
+    status: order.status || "confirmed",
+    createdAt: new Date(order.createdAt),
+    city: order.deliveryAddress?.city,
+  }));
+  const lowStock: LowStockItem[] = (data?.lowStockItems ?? []).map((item) => ({
+    id: item.id || item._id,
+    name: item.title || item.name || "Unknown",
+    stock: Number(item.stock ?? 0),
+    state: item.stateName || item.state || "",
+  }));
 
   return (
     <View style={styles.screen}>
@@ -126,34 +90,69 @@ export default function DashboardScreen() {
       <ScrollView
         style={{ flex: 1 }}
         contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 24 }]}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => load(true)} tintColor="#16A34A" />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void reload(true)} tintColor="#16A34A" />}
       >
-        {fetchError && (
+        {failed && (
           <View style={styles.errorBanner}>
             <Ionicons name="warning-outline" size={16} color="#92400E" style={{ marginRight: 8 }} />
-            <Text style={styles.errorBannerText} numberOfLines={2}>{fetchError}</Text>
-            <Pressable onPress={() => load()} style={styles.retryBtn}>
+            <Text style={styles.errorBannerText} numberOfLines={2}>Could not load dashboard statistics.</Text>
+            <Pressable onPress={() => void reload()} style={styles.retryBtn}>
               <Text style={styles.retryText}>Retry</Text>
             </Pressable>
           </View>
         )}
         <Text style={styles.sectionTitle}>Overview</Text>
         <View style={styles.statsGrid}>
-          <StatCard icon="people-outline"    label="Total Users"    value={stats?.totalUsers     ?? 0} color="#16A34A" loading={loading} />
-          <StatCard icon="receipt-outline"   label="Total Orders"   value={stats?.totalOrders    ?? 0} color="#3B82F6" loading={loading} />
+          <StatCard
+            icon="people-outline"
+            label="Total Users"
+            value={stats?.totalUsers ?? "—"}
+            color="#16A34A"
+            loading={loading}
+            onPress={() => router.push({ pathname: "/admin/users", params: { dashboard: "users" } })}
+          />
+          <StatCard
+            icon="receipt-outline"
+            label="Total Orders"
+            value={stats?.totalOrders ?? "—"}
+            color="#3B82F6"
+            loading={loading}
+            onPress={() => router.push({ pathname: "/admin/orders", params: { dashboard: "orders" } })}
+          />
         </View>
         <View style={styles.statsGrid}>
-          <StatCard icon="cash-outline"      label="Revenue (Delivered)" value={loading ? "..." : formatRupees(stats?.deliveredRev ?? 0)} color="#10B981" loading={false} />
-          <StatCard icon="cube-outline"      label="Available Items" value={stats?.availableItems ?? 0} color="#F59E0B" loading={loading} />
+          <StatCard
+            icon="cash-outline"
+            label="Revenue (Delivered)"
+            value={stats ? formatRupees(stats.deliveredRev) : "—"}
+            color="#10B981"
+            loading={loading}
+            onPress={() => router.push(ROUTES.adminRevenue)}
+          />
+          <StatCard
+            icon="cube-outline"
+            label="Available Items"
+            value={stats?.availableItems ?? "—"}
+            color="#F59E0B"
+            loading={loading}
+            onPress={() => router.push({ pathname: "/admin/products", params: { dashboard: "available" } })}
+          />
         </View>
         <View style={styles.statsGrid}>
-          <StatCard icon="time-outline"      label="Active Orders"  value={stats?.pendingOrders ?? 0} color="#EF4444" loading={loading} />
+          <StatCard
+            icon="time-outline"
+            label="Active Orders"
+            value={stats?.pendingOrders ?? "—"}
+            color="#EF4444"
+            loading={loading}
+            onPress={() => router.push({ pathname: "/admin/orders", params: { dashboard: "active" } })}
+          />
         </View>
 
         <Text style={[styles.sectionTitle, { marginTop: 24 }]}>Recent Orders</Text>
         {loading ? (
           <ActivityIndicator color="#16A34A" style={{ marginTop: 16 }} />
-        ) : recentOrders.length === 0 ? (
+        ) : !data ? null : recentOrders.length === 0 ? (
           <View style={styles.emptyBox}>
             <Ionicons name="receipt-outline" size={32} color="#D1D5DB" />
             <Text style={styles.emptyText}>No orders yet.</Text>

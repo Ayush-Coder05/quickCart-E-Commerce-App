@@ -2,7 +2,7 @@
 //
 // Admin Users CRUD via MongoDB FastAPI backend (/api/users)
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -15,11 +15,15 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { router, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { api } from "../../utils/api";
+import { ROUTES } from "../../utils/routes";
+import { useAdminQuery } from "../../utils/useAdminQuery";
 import { AdminHeader } from "../../components/admin/AdminHeader";
+import { AdminLoadError } from "../../components/admin/AdminLoadError";
 import { AdminDrawer } from "../../components/admin/AdminDrawer";
 import { CrudModal, FieldDef } from "../../components/admin/CrudModal";
 
@@ -50,58 +54,31 @@ const FIELDS: FieldDef[] = [
 
 export default function UsersScreen() {
   const insets = useSafeAreaInsets();
+  const { dashboard } = useLocalSearchParams<{ dashboard?: string }>();
+  const fromDashboard = dashboard === "users";
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [users,      setUsers]      = useState<AppUser[]>([]);
-  const [filtered,   setFiltered]   = useState<AppUser[]>([]);
-  const [loading,    setLoading]    = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
   const [search,     setSearch]     = useState("");
   const [modalOpen,  setModalOpen]  = useState(false);
   const [editItem,   setEditItem]   = useState<AppUser | null>(null);
   const [saving,     setSaving]     = useState(false);
 
-  const fetchUsers = useCallback(async (isRefresh = false) => {
-    try {
-      if (isRefresh) setRefreshing(true);
-      const res = await api.get<{ success: boolean; users: any[] }>("/api/users");
-      if (res?.users && Array.isArray(res.users)) {
-        const list: AppUser[] = res.users.map((d) => ({
-          id:        d.id || d._id,
-          fullName:  d.fullName || "",
-          email:     d.email || "",
-          mobile:    d.mobile || "",
-          role:      d.role || "customer",
-          createdAt: d.createdAt,
-        }));
-        setUsers(list);
-        setFiltered(list);
-      }
-    } catch (err: any) {
-      console.warn("Could not load users from MongoDB:", err);
-      Alert.alert("Error", "Could not load users.");
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    fetchUsers();
-  }, [fetchUsers]);
-
-  useEffect(() => {
-    const q = search.toLowerCase();
-    setFiltered(
-      q
-        ? users.filter(
-            (u) =>
-              (u.fullName || "").toLowerCase().includes(q) ||
-              (u.email    || "").toLowerCase().includes(q) ||
-              (u.mobile   || "").toLowerCase().includes(q),
-          )
-        : users,
-    );
-  }, [search, users]);
+  const endpoint = fromDashboard ? "/api/orders/stats/users" : "/api/users";
+  const { data, failed, loading, refreshing, reload: fetchUsers } = useAdminQuery<{
+    success: boolean; users: any[];
+  }>(endpoint);
+  const users = useMemo<AppUser[]>(() => (data?.users ?? []).map((user) => ({
+    id: user.id || user._id,
+    fullName: user.fullName || user.name || "",
+    email: user.email || "",
+    mobile: user.mobile || "",
+    role: user.role || "customer",
+    createdAt: user.createdAt,
+  })), [data]);
+  const query = search.trim().toLowerCase();
+  const filtered = query ? users.filter((user) => (
+    user.fullName.toLowerCase().includes(query) || user.email.toLowerCase().includes(query) ||
+    user.mobile.toLowerCase().includes(query)
+  )) : users;
 
   const handleSave = async (data: Record<string, unknown>) => {
     try {
@@ -181,7 +158,13 @@ export default function UsersScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: BG }}>
       <StatusBar barStyle="light-content" />
-      <AdminHeader title="Users" onMenuPress={() => setDrawerOpen(true)} />
+      <AdminHeader
+        title={fromDashboard ? "Total Users" : "Users"}
+        onBack={fromDashboard ? () => router.dismissTo(ROUTES.adminDashboard) : undefined}
+        onMenuPress={() => setDrawerOpen(true)}
+      />
+
+      {failed && <AdminLoadError message="Could not load users." onRetry={() => void fetchUsers()} />}
 
       {/* Search */}
       <View style={styles.searchBar}>
@@ -214,14 +197,14 @@ export default function UsersScreen() {
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => fetchUsers(true)} tintColor={PRIMARY} />}
           removeClippedSubviews
           windowSize={10}
-          ListEmptyComponent={
+          ListEmptyComponent={data ? (
             <View style={styles.emptyBox}>
               <Ionicons name="people-outline" size={40} color="#D1D5DB" />
               <Text style={styles.emptyText}>
                 {search ? "No users match your search." : "No users found."}
               </Text>
             </View>
-          }
+          ) : undefined}
         />
       )}
 

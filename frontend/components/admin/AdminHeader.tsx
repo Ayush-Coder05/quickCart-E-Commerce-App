@@ -26,6 +26,8 @@ export function AdminHeader({ title, onMenuPress, onBack, rightAction }: Props) 
     ? (
       <Pressable
         onPress={onBack ?? (() => router.back())}
+        accessibilityRole="button"
+        accessibilityLabel="Go back"
         style={styles.iconBtn}
         hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
       >

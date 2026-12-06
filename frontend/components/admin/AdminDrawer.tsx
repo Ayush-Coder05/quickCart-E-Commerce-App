@@ -103,7 +103,10 @@ export function AdminDrawer({ isOpen, onClose, activeRoute }: Props) {
       </Animated.View>
 
       {/* Drawer panel */}
-      <Animated.View style={[styles.drawer, { transform: [{ translateX }] }]}>
+      <Animated.View
+        pointerEvents={isOpen ? "auto" : "none"}
+        style={[styles.drawer, { transform: [{ translateX }] }]}
+      >
         {/* Brand header */}
         <View style={[styles.brand, { paddingTop: insets.top + 16 }]}>
           <View style={styles.brandIcon}>

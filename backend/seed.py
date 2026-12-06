@@ -264,6 +264,38 @@ STANDARD_STATE_ITEMS = [
     {"name": "boAt Bassheads 100 Wired Earphones", "catId": "c_electronics", "catName": "Electronics & Accessories", "price": 399, "label": "1 Unit", "emoji": "🎧", "desc": "Deep bass 10mm drivers with microphone."},
 ]
 
+def seed_demo_cities(db) -> int:
+    demo_cities = [
+        ("Patna", "Bihar"),
+        ("Delhi", "Delhi"),
+        ("Bengaluru", "Karnataka"),
+        ("Bhopal", "Madhya Pradesh"),
+        ("Indore", "Madhya Pradesh"),
+        ("Mumbai", "Maharashtra"),
+    ]
+    now = datetime.now(timezone.utc)
+    inserted = 0
+    for name, state in demo_cities:
+        if db.cities.find_one({"name": name, "state": state}, {"_id": 1}) is not None:
+            continue
+
+        city_id = f"demo_city_{normalize_id(state)}_{normalize_id(name)}"
+        result = db.cities.update_one(
+            {"_id": city_id},
+            {"$setOnInsert": {
+                "name": name,
+                "state": state,
+                "active": True,
+                "createdAt": now,
+                "updatedAt": now,
+            }},
+            upsert=True,
+        )
+        if result.upserted_id is not None:
+            inserted += 1
+    return inserted
+
+
 def seed_database():
     print("🔌 Connecting to MongoDB:", MONGODB_URI)
     client = MongoClient(MONGODB_URI)
@@ -551,6 +583,8 @@ def seed_database():
     db.orders.delete_many({})
     db.orders.insert_many(orders)
     print(f"✅ Seeded {len(orders)} sample orders")
+
+    print(f"✅ Added {seed_demo_cities(db)} demo service areas")
 
     print("\n🎉 ALL-STATES DATABASE SEEDING COMPLETED SUCCESSFULLY!")
     print(f"Total Products seeded: {len(all_products)}")

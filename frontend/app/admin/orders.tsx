@@ -4,7 +4,7 @@
 //  Admin Orders screen via MongoDB FastAPI backend (/api/orders)
 // ─────────────────────────────────────────────────────────────────────────────
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -19,11 +19,15 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { Redirect, router, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { api } from "../../utils/api";
+import { ROUTES } from "../../utils/routes";
+import { useAdminQuery } from "../../utils/useAdminQuery";
 import { AdminHeader } from "../../components/admin/AdminHeader";
+import { AdminLoadError } from "../../components/admin/AdminLoadError";
 import { AdminDrawer } from "../../components/admin/AdminDrawer";
 import { formatRupees } from "../../utils/currency";
 import { canUpdateOrderStatus, ORDER_STATUS_FLOW, OrderStatus } from "../../utils/orderStatus";
@@ -41,6 +45,7 @@ const STATUS_COLORS: Record<string, string> = {
 };
 
 const STATUS_LABELS = ["All", "confirmed", "preparing", "packed", "outForDelivery", "delivered", "cancelled"];
+const ACTIVE_STATUS_LABELS = ["All", "confirmed", "preparing", "outForDelivery"];
 
 function formatStatus(status: string) {
   if (status === "outForDelivery") return "Out For Delivery";
@@ -81,62 +86,49 @@ interface Order {
 }
 
 export default function OrdersScreen() {
+  const { dashboard } = useLocalSearchParams<{ dashboard?: string }>();
+  if (dashboard === "revenue") return <Redirect href={ROUTES.adminRevenue} />;
+  return <OrdersManagement key={dashboard} dashboard={dashboard} />;
+}
+
+function OrdersManagement({ dashboard }: { dashboard?: string }) {
   const insets = useSafeAreaInsets();
+  const showActive = dashboard === "active";
+  const fromDashboard = showActive || dashboard === "orders";
+  const endpoint = fromDashboard ? `/api/orders/stats/${dashboard}` : "/api/orders";
   const [drawerOpen,    setDrawerOpen]    = useState(false);
-  const [orders,        setOrders]        = useState<Order[]>([]);
-  const [filtered,      setFiltered]      = useState<Order[]>([]);
-  const [loading,       setLoading]       = useState(true);
-  const [refreshing,    setRefreshing]    = useState(false);
   const [search,        setSearch]        = useState("");
   const [statusFilter,  setStatusFilter]  = useState("All");
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [updating,      setUpdating]      = useState(false);
 
-  const fetchOrders = useCallback(async (isRefresh = false) => {
-    try {
-      if (isRefresh) setRefreshing(true);
-      const res = await api.get<{ success: boolean; orders: any[] }>("/api/orders");
-      if (res?.orders && Array.isArray(res.orders)) {
-        const mapped: Order[] = res.orders.map((d) => ({
-          id:              d.orderId || d._id,
-          orderId:         d.orderId || d._id,
-          userId:          d.userId || "",
-          items:           d.items || [],
-          total:           d.total || 0,
-          status:          d.status === "pending" ? "confirmed" : (d.status || "confirmed"),
-          deliveryAddress: d.deliveryAddress || {},
-          createdAt:       d.createdAt ? new Date(d.createdAt) : new Date(),
-          cancelledBy:     d.cancelledBy,
-          cancelledAt:     d.cancelledAt ? new Date(d.cancelledAt) : undefined,
-        }));
-        setOrders(mapped);
-      }
-    } catch (err: any) {
-      console.warn("Could not load orders from MongoDB:", err);
-      Alert.alert("Error", "Could not load orders.");
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, []);
+  const { data, failed, loading, refreshing, reload: fetchOrders } = useAdminQuery<{
+    success: boolean; orders: any[];
+  }>(endpoint);
+  const orders = useMemo<Order[]>(() => (data?.orders ?? []).map((order) => ({
+    id: order.orderId || order._id,
+    orderId: order.orderId || order._id,
+    userId: order.userId || "",
+    items: order.items || [],
+    total: order.total || 0,
+    status: order.status === "pending" ? "confirmed" : (order.status || "confirmed"),
+    deliveryAddress: order.deliveryAddress || {},
+    createdAt: order.createdAt ? new Date(order.createdAt) : new Date(),
+    cancelledBy: order.cancelledBy,
+    cancelledAt: order.cancelledAt ? new Date(order.cancelledAt) : undefined,
+  })), [data]);
 
-  useEffect(() => {
-    fetchOrders();
-  }, [fetchOrders]);
-
-  useEffect(() => {
-    const q = search.toLowerCase();
-    setFiltered(
-      orders.filter((o) => {
-        const statusOk = statusFilter === "All" || o.status === statusFilter;
-        const searchOk =
-          !q ||
-          o.id.toLowerCase().includes(q) ||
-          o.userId.toLowerCase().includes(q) ||
-          (o.deliveryAddress?.city ?? "").toLowerCase().includes(q);
-        return statusOk && searchOk;
-      }),
-    );
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return orders.filter((order) => {
+      const statusOk = statusFilter === "All" || order.status === statusFilter;
+      const searchOk =
+        !q ||
+        order.id.toLowerCase().includes(q) ||
+        order.userId.toLowerCase().includes(q) ||
+        (order.deliveryAddress?.city ?? "").toLowerCase().includes(q);
+      return statusOk && searchOk;
+    });
   }, [search, statusFilter, orders]);
 
   const handleStatusUpdate = async (order: Order, newStatus: string) => {
@@ -181,10 +173,20 @@ export default function OrdersScreen() {
     </Pressable>
   );
 
+  const title = showActive ? "Active Orders" : fromDashboard ? "Total Orders" : "Orders";
+  const emptyMessage = showActive ? "No active orders found." : "No orders found.";
+  const statuses = showActive ? ACTIVE_STATUS_LABELS : STATUS_LABELS;
+
   return (
     <View style={{ flex: 1, backgroundColor: BG }}>
       <StatusBar barStyle="light-content" />
-      <AdminHeader title="Orders" onMenuPress={() => setDrawerOpen(true)} />
+      <AdminHeader
+        title={title}
+        onBack={fromDashboard ? () => router.dismissTo(ROUTES.adminDashboard) : undefined}
+        onMenuPress={() => setDrawerOpen(true)}
+      />
+
+      {failed && <AdminLoadError message="Could not load orders." onRetry={() => void fetchOrders()} />}
 
       {/* Search */}
       <View style={styles.searchBar}>
@@ -210,7 +212,7 @@ export default function OrdersScreen() {
         style={styles.filterRow}
         contentContainerStyle={{ paddingHorizontal: 16, paddingVertical: 8, gap: 8 }}
       >
-        {STATUS_LABELS.map((s) => (
+        {statuses.map((s) => (
           <Pressable
             key={s}
             onPress={() => setStatusFilter(s)}
@@ -221,7 +223,9 @@ export default function OrdersScreen() {
               },
             ]}
           >
-            <Text style={[styles.filterText, statusFilter === s && { color: "#fff" }]}>{formatStatus(s)}</Text>
+            <Text style={[styles.filterText, statusFilter === s && { color: "#fff" }]}>
+              {showActive && s === "All" ? "All active" : formatStatus(s)}
+            </Text>
           </Pressable>
         ))}
       </ScrollView>
@@ -240,12 +244,12 @@ export default function OrdersScreen() {
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => fetchOrders(true)} tintColor={PRIMARY} />}
           removeClippedSubviews
           windowSize={10}
-          ListEmptyComponent={
+          ListEmptyComponent={data ? (
             <View style={styles.emptyBox}>
               <Ionicons name="receipt-outline" size={40} color="#D1D5DB" />
-              <Text style={styles.emptyText}>No orders found.</Text>
+              <Text style={styles.emptyText}>{emptyMessage}</Text>
             </View>
-          }
+          ) : undefined}
         />
       )}
 

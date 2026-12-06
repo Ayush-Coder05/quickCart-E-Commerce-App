@@ -1,5 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import Constants from "expo-constants";
+import type { ImagePickerAsset } from "expo-image-picker";
 import { Platform } from "react-native";
 
 const TOKEN_KEY = "@quickcart_auth_token";
@@ -144,63 +145,46 @@ export const api = {
   delete: <T = any>(url: string) => apiRequest<T>(url, { method: "DELETE" }),
 };
 
-export async function uploadImage(uri: string, base64Data?: string | null): Promise<string> {
-  // If base64 data is supplied, upload via base64 endpoint
-  if (base64Data) {
+export async function uploadImage(asset: ImagePickerAsset): Promise<string> {
+  const { base64, file, fileName, mimeType, uri } = asset;
+  if (Platform.OS !== "web" && base64) {
     try {
       const res = await api.post<{ success: boolean; url: string }>("/api/upload/base64", {
-        image: base64Data,
+        image: base64,
         filename: "product.jpg",
       });
-      if (res?.url) {
-        return res.url;
-      }
-    } catch (e) {
-      console.warn("Base64 upload failed, trying multipart:", e);
+      if (res.url?.startsWith("/uploads/")) return res.url;
+    } catch {
+      // Try the original file when the server cannot accept the encoded image.
     }
   }
 
-  // Fallback to multipart FormData upload
-  try {
-    const token = await getAuthToken();
-    const formData = new FormData();
-    const ext = uri.split(".").pop()?.toLowerCase() || "jpg";
+  const token = await getAuthToken();
+  const formData = new FormData();
+  const type = file?.type || mimeType;
+  const extension = type?.match(/^image\/(jpeg|png|webp|gif)$/i)?.[1] ||
+    (file?.name || fileName || uri).match(/\.(jpe?g|png|webp|gif)(?:[?#]|$)/i)?.[1] || "jpg";
+  const name = `photo.${extension.toLowerCase()}`;
 
-    if (Platform.OS === "web") {
-      const fetchRes = await fetch(uri);
-      const blob = await fetchRes.blob();
-      formData.append("file", blob, `photo.${ext}`);
-    } else {
-      formData.append("file", {
-        uri,
-        name: `photo.${ext}`,
-        type: `image/${ext === "jpg" ? "jpeg" : ext}`,
-      } as any);
-    }
-
-    const uploadUrl = `${API_BASE_URL}/api/upload`;
-    const headers: Record<string, string> = {};
-    if (token) {
-      headers["Authorization"] = `Bearer ${token}`;
-    }
-
-    const response = await fetch(uploadUrl, {
-      method: "POST",
-      headers,
-      body: formData,
-    });
-
-    const data = await response.json();
-    if (response.ok && data?.url) {
-      return data.url;
-    }
-  } catch (err) {
-    console.warn("Multipart upload failed:", err);
+  if (Platform.OS === "web") {
+    const blob = file ?? await (await fetch(uri)).blob();
+    formData.append("file", blob, name);
+  } else {
+    formData.append("file", {
+      uri,
+      name,
+      type: type || `image/${extension.toLowerCase() === "jpg" ? "jpeg" : extension.toLowerCase()}`,
+    } as any);
   }
 
-  // If backend upload is unavailable, return data URI if available or uri
-  if (base64Data) {
-    return `data:image/jpeg;base64,${base64Data}`;
+  const response = await fetch(`${API_BASE_URL}/api/upload`, {
+    method: "POST",
+    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    body: formData,
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok || typeof data?.url !== "string" || !data.url.startsWith("/uploads/")) {
+    throw new Error("Could not upload the photo. Try saving again.");
   }
-  return uri;
+  return data.url;
 }

@@ -8,7 +8,7 @@
 //  Supports text, number, multiline, boolean, select, and direct "image" edit!
 // ─────────────────────────────────────────────────────────────────────────────
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   ActionSheetIOS,
   ActivityIndicator,
@@ -27,7 +27,8 @@ import {
 import { Image } from "expo-image";
 import { Ionicons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
-import { API_BASE_URL, uploadImage } from "../../utils/api";
+import { uploadImage } from "../../utils/api";
+import { normalizeProductImageUrl } from "../../services/firestoreService";
 
 const PRIMARY   = "#16A34A";
 const ERROR_COL = "#DC2626";
@@ -54,6 +55,16 @@ interface Props {
   onCancel: () => void;
 }
 
+type ImageFieldValue = string | ImagePicker.ImagePickerAsset;
+
+const PHOTO_OPTIONS: ImagePicker.ImagePickerOptions = {
+  mediaTypes: ["images"],
+  allowsEditing: true,
+  aspect: [4, 3],
+  quality: 0.8,
+  base64: Platform.OS !== "web",
+};
+
 // ── Direct Image Editor Component ──────────────────────────────────────────────
 function ImageFieldEditor({
   value,
@@ -61,137 +72,57 @@ function ImageFieldEditor({
   label,
   required,
   error,
+  disabled,
 }: {
-  value: string;
-  onChange: (val: string) => void;
+  value: ImageFieldValue;
+  onChange: (val: ImageFieldValue) => void;
   label: string;
   required?: boolean;
   error?: string;
+  disabled: boolean;
 }) {
-  const [uploading, setUploading] = useState(false);
   const [showUrlInput, setShowUrlInput] = useState(false);
-  const [localPreview, setLocalPreview] = useState<string | null>(null);
+  const displayUri = typeof value === "string" ? normalizeProductImageUrl(value) : value.uri;
 
-  // Normalize display uri for local preview, Unsplash, uploads, and remote URLs
-  const displayUri = useMemo(() => {
-    if (localPreview) return localPreview;
-    if (!value) return "";
-    const trimmed = String(value).trim();
-    if (trimmed.startsWith("data:image/") || trimmed.startsWith("file://") || trimmed.startsWith("content://")) {
-      return trimmed;
-    }
-    if (trimmed.startsWith("/photo-") || trimmed.startsWith("photo-")) {
-      return `https://images.unsplash.com/${trimmed.replace(/^\//, "")}`;
-    }
-    if (trimmed.startsWith("//")) {
-      return `https:${trimmed}`;
-    }
-    if (trimmed.startsWith("/uploads/")) {
-      return `${API_BASE_URL}${trimmed}`;
-    }
-    if (trimmed.includes(":5000/uploads/")) {
-      const path = trimmed.substring(trimmed.indexOf("/uploads/"));
-      return `${API_BASE_URL}${path}`;
-    }
-    return trimmed;
-  }, [value, localPreview]);
-
-  const handlePickFromGallery = async () => {
+  const pickPhoto = async (fromCamera: boolean) => {
     try {
-      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (!permission.granted) {
-        Alert.alert("Permission Required", "Media library permission is required to select photos.");
-        return;
-      }
-
-      const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ["images"],
-        allowsEditing: true,
-        aspect: [4, 3],
-        quality: 0.8,
-        base64: true,
-      });
-
-      if (!result.canceled && result.assets?.[0]) {
-        const asset = result.assets[0];
-        const preview = asset.uri || (asset.base64 ? `data:image/jpeg;base64,${asset.base64}` : null);
-        if (preview) setLocalPreview(preview);
-        setUploading(true);
-        try {
-          const finalUrl = await uploadImage(asset.uri, asset.base64);
-          onChange(finalUrl);
-        } catch (uploadErr) {
-          console.warn("Upload failed, keeping base64/local URI:", uploadErr);
-          if (asset.base64) {
-            onChange(`data:image/jpeg;base64,${asset.base64}`);
-          } else if (asset.uri) {
-            onChange(asset.uri);
-          }
-        } finally {
-          setUploading(false);
+      if (fromCamera && Platform.OS !== "web") {
+        const permission = await ImagePicker.requestCameraPermissionsAsync();
+        if (!permission.granted) {
+          Alert.alert("Permission Required", "Camera permission is required to take photos.");
+          return;
         }
       }
-    } catch (err: any) {
-      Alert.alert("Error", err.message || "Failed to pick image");
-      setUploading(false);
+
+      const result = fromCamera
+        ? await ImagePicker.launchCameraAsync(PHOTO_OPTIONS)
+        : await ImagePicker.launchImageLibraryAsync(PHOTO_OPTIONS);
+      if (!result.canceled && result.assets[0]) {
+        onChange(result.assets[0]);
+        setShowUrlInput(false);
+      }
+    } catch (err) {
+      Alert.alert("Could not select photo", err instanceof Error ? err.message : "Try selecting the photo again.");
     }
   };
 
-  const handleTakePhoto = async () => {
-    try {
-      const permission = await ImagePicker.requestCameraPermissionsAsync();
-      if (!permission.granted) {
-        Alert.alert("Permission Required", "Camera permission is required to take photos.");
-        return;
-      }
-
-      const result = await ImagePicker.launchCameraAsync({
-        allowsEditing: true,
-        aspect: [4, 3],
-        quality: 0.8,
-        base64: true,
-      });
-
-      if (!result.canceled && result.assets?.[0]) {
-        const asset = result.assets[0];
-        const preview = asset.uri || (asset.base64 ? `data:image/jpeg;base64,${asset.base64}` : null);
-        if (preview) setLocalPreview(preview);
-        setUploading(true);
-        try {
-          const finalUrl = await uploadImage(asset.uri, asset.base64);
-          onChange(finalUrl);
-        } catch (uploadErr) {
-          console.warn("Upload failed, keeping base64/local URI:", uploadErr);
-          if (asset.base64) {
-            onChange(`data:image/jpeg;base64,${asset.base64}`);
-          } else if (asset.uri) {
-            onChange(asset.uri);
-          }
-        } finally {
-          setUploading(false);
-        }
-      }
-    } catch (err: any) {
-      Alert.alert("Error", err.message || "Failed to take photo");
-      setUploading(false);
-    }
-  };
+  const handleTakePhoto = () => void pickPhoto(true);
+  const handlePickFromGallery = () => void pickPhoto(false);
 
   const promptPickerOptions = () => {
-    if (Platform.OS === "ios") {
+    if (Platform.OS === "web") {
+      handlePickFromGallery();
+    } else if (Platform.OS === "ios") {
       ActionSheetIOS.showActionSheetWithOptions(
         {
-          options: ["Cancel", "Take Photo", "Choose from Gallery", ...(value || localPreview ? ["Remove Photo"] : [])],
-          destructiveButtonIndex: value || localPreview ? 3 : undefined,
+          options: ["Cancel", "Take Photo", "Choose from Gallery", ...(displayUri ? ["Remove Photo"] : [])],
+          destructiveButtonIndex: displayUri ? 3 : undefined,
           cancelButtonIndex: 0,
         },
         (buttonIndex) => {
           if (buttonIndex === 1) handleTakePhoto();
           else if (buttonIndex === 2) handlePickFromGallery();
-          else if (buttonIndex === 3) {
-            setLocalPreview(null);
-            onChange("");
-          }
+          else if (buttonIndex === 3) onChange("");
         }
       );
     } else {
@@ -201,7 +132,6 @@ function ImageFieldEditor({
         [
           { text: "Take Photo", onPress: handleTakePhoto },
           { text: "Choose from Gallery", onPress: handlePickFromGallery },
-          ...(value || localPreview ? [{ text: "Remove Photo", style: "destructive" as const, onPress: () => { setLocalPreview(null); onChange(""); } }] : []),
           { text: "Cancel", style: "cancel" as const },
         ]
       );
@@ -216,6 +146,7 @@ function ImageFieldEditor({
 
       <Pressable
         onPress={promptPickerOptions}
+        disabled={disabled}
         style={({ pressed }) => [
           styles.imageCard,
           error ? styles.inputError : null,
@@ -231,7 +162,7 @@ function ImageFieldEditor({
               contentFit="cover"
               cachePolicy="none"
             />
-            {uploading && (
+            {disabled && (
               <View style={styles.uploadingOverlay}>
                 <ActivityIndicator size="large" color="#fff" />
                 <Text style={styles.uploadingText}>Saving photo...</Text>
@@ -249,12 +180,6 @@ function ImageFieldEditor({
             </View>
             <Text style={styles.placeholderTitle}>Upload Product Image</Text>
             <Text style={styles.placeholderSub}>Tap to take a photo or select from library</Text>
-            {uploading && (
-              <View style={styles.uploadingOverlay}>
-                <ActivityIndicator size="small" color={PRIMARY} />
-                <Text style={styles.uploadingText}>Uploading...</Text>
-              </View>
-            )}
           </View>
         )}
       </Pressable>
@@ -264,7 +189,7 @@ function ImageFieldEditor({
         <Pressable
           onPress={handleTakePhoto}
           style={styles.actionBtn}
-          disabled={uploading}
+          disabled={disabled}
         >
           <Ionicons name="camera" size={17} color={PRIMARY} />
           <Text style={styles.actionBtnText}>Take Photo</Text>
@@ -273,20 +198,17 @@ function ImageFieldEditor({
         <Pressable
           onPress={handlePickFromGallery}
           style={styles.actionBtn}
-          disabled={uploading}
+          disabled={disabled}
         >
           <Ionicons name="images" size={17} color={PRIMARY} />
           <Text style={styles.actionBtnText}>Gallery</Text>
         </Pressable>
 
-        {value || localPreview ? (
+        {displayUri ? (
           <Pressable
-            onPress={() => {
-              setLocalPreview(null);
-              onChange("");
-            }}
+            onPress={() => onChange("")}
             style={[styles.actionBtn, styles.actionBtnDanger]}
-            disabled={uploading}
+            disabled={disabled}
           >
             <Ionicons name="trash-outline" size={17} color={ERROR_COL} />
             <Text style={[styles.actionBtnText, { color: ERROR_COL }]}>Remove</Text>
@@ -297,6 +219,7 @@ function ImageFieldEditor({
       {/* Optional fallback link to paste URL */}
       <Pressable
         onPress={() => setShowUrlInput(!showUrlInput)}
+        disabled={disabled}
         style={styles.urlToggleBtn}
       >
         <Ionicons name={showUrlInput ? "chevron-up" : "link-outline"} size={13} color="#6B7280" />
@@ -309,8 +232,9 @@ function ImageFieldEditor({
         <View style={styles.urlInputBox}>
           <TextInput
             style={styles.input}
-            value={value}
+            value={typeof value === "string" ? value : ""}
             onChangeText={onChange}
+            editable={!disabled}
             placeholder="https://example.com/product.jpg"
             placeholderTextColor="#9CA3AF"
             autoCapitalize="none"
@@ -336,9 +260,15 @@ export function CrudModal({
 }: Props) {
   const [form,   setForm]   = useState<Record<string, unknown>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [submitting, setSubmitting] = useState(false);
+  const wasVisible = useRef(false);
+  const saveInProgress = useRef(false);
+  const busy = saving || submitting;
 
   useEffect(() => {
-    if (visible) {
+    const opening = visible && !wasVisible.current;
+    wasVisible.current = visible;
+    if (opening) {
       const defaults: Record<string, unknown> = {};
       fields.forEach((f) => {
         if (f.type === "select" && f.options?.length) {
@@ -374,22 +304,50 @@ export function CrudModal({
   };
 
   const handleSave = async () => {
-    if (!validate()) return;
-    await onSave(form);
+    if (saveInProgress.current || saving || !validate()) return;
+    saveInProgress.current = true;
+    setSubmitting(true);
+    try {
+      const values = { ...form };
+      for (const field of fields) {
+        if (field.type !== "image") continue;
+        const photo = form[field.key] as ImageFieldValue | undefined;
+        if (!photo || typeof photo === "string") continue;
+
+        try {
+          const url = await uploadImage(photo);
+          values[field.key] = url;
+          setForm((previous) => ({ ...previous, [field.key]: url }));
+        } catch {
+          const message = "Could not upload the photo. Try saving again.";
+          setErrors((previous) => ({ ...previous, [field.key]: message }));
+          Alert.alert("Photo upload failed", message);
+          return;
+        }
+      }
+      await onSave(values);
+    } finally {
+      saveInProgress.current = false;
+      setSubmitting(false);
+    }
+  };
+
+  const handleCancel = () => {
+    if (!saveInProgress.current && !saving) onCancel();
   };
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onCancel}>
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={handleCancel}>
       <KeyboardAvoidingView
         behavior={Platform.OS === "ios" ? "padding" : undefined}
         style={styles.overlay}
       >
-        <Pressable style={styles.overlayBg} onPress={onCancel} />
+        <Pressable style={styles.overlayBg} onPress={handleCancel} />
         <View style={styles.sheet}>
           {/* Header */}
           <View style={styles.sheetHeader}>
             <Text style={styles.sheetTitle}>{title}</Text>
-            <Pressable onPress={onCancel} style={styles.closeBtn}>
+            <Pressable onPress={handleCancel} disabled={busy} style={styles.closeBtn}>
               <Ionicons name="close" size={22} color="#374151" />
             </Pressable>
           </View>
@@ -401,9 +359,10 @@ export function CrudModal({
                   <ImageFieldEditor
                     label={f.label}
                     required={f.required}
-                    value={String(form[f.key] ?? "")}
+                    value={(form[f.key] ?? "") as ImageFieldValue}
                     onChange={(newVal) => set(f.key, newVal)}
                     error={errors[f.key]}
+                    disabled={busy}
                   />
                 ) : f.type === "boolean" ? (
                   <>
@@ -414,6 +373,7 @@ export function CrudModal({
                       <Text style={styles.switchLabel}>{form[f.key] ? "Yes" : "No"}</Text>
                       <Switch
                         value={Boolean(form[f.key])}
+                        disabled={busy}
                         onValueChange={(v) => set(f.key, v)}
                         trackColor={{ false: "#D1D5DB", true: PRIMARY }}
                         thumbColor="#fff"
@@ -430,6 +390,7 @@ export function CrudModal({
                         <Pressable
                           key={opt.value}
                           onPress={() => set(f.key, opt.value)}
+                          disabled={busy}
                           style={[
                             styles.selectChip,
                             form[f.key] === opt.value && styles.selectChipActive,
@@ -455,6 +416,7 @@ export function CrudModal({
                       ]}
                       value={String(form[f.key] ?? "")}
                       onChangeText={(v) => set(f.key, v)}
+                      editable={!busy}
                       placeholder={f.placeholder}
                       placeholderTextColor="#9CA3AF"
                       keyboardType={f.keyboardType ?? (f.type === "number" ? "numeric" : "default")}
@@ -474,11 +436,11 @@ export function CrudModal({
 
           {/* Footer */}
           <View style={styles.footer}>
-            <Pressable onPress={onCancel} style={styles.cancelBtn}>
+            <Pressable onPress={handleCancel} disabled={busy} style={styles.cancelBtn}>
               <Text style={styles.cancelText}>Cancel</Text>
             </Pressable>
-            <Pressable onPress={handleSave} disabled={saving} style={[styles.saveBtn, saving && { opacity: 0.6 }]}>
-              {saving
+            <Pressable onPress={handleSave} disabled={busy} style={[styles.saveBtn, busy && { opacity: 0.6 }]}>
+              {busy
                 ? <ActivityIndicator size="small" color="#fff" />
                 : <Text style={styles.saveText}>Save</Text>}
             </Pressable>

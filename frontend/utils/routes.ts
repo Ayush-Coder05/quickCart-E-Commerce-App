@@ -28,6 +28,7 @@ export const ROUTES = {
   adminProducts:    "/admin/products"    as Href,
   adminCities:      "/admin/cities"      as Href,
   adminOrders:      "/admin/orders"      as Href,
+  adminRevenue:     "/admin/revenue"     as Href,
   adminUsers:       "/admin/users"       as Href,
 };
 

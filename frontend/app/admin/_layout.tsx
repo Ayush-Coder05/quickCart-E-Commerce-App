@@ -12,7 +12,7 @@ import { ActivityIndicator, View, Text, StyleSheet } from "react-native";
 import { ROUTES } from "../../utils/routes";
 import { api, getStoredUser } from "../../utils/api";
 
-export const unstable_settings = { initialRouteName: "dashboard" };
+export const unstable_settings = { anchor: "dashboard" };
 
 export default function AdminLayout() {
   const [checking, setChecking] = useState(true);
@@ -68,6 +68,7 @@ export default function AdminLayout() {
       <Stack.Screen name="products" />
       <Stack.Screen name="categories" />
       <Stack.Screen name="orders" />
+      <Stack.Screen name="revenue" />
       <Stack.Screen name="users" />
       <Stack.Screen name="cities" />
     </Stack>

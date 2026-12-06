@@ -4,7 +4,7 @@
 // Product fields: title/name, categoryId, description, imageUrl, price, stock,
 //                 availability, serviceCity, stateName, etc.
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -17,12 +17,17 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { router, useLocalSearchParams } from "expo-router";
 import { Image } from "expo-image";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { API_BASE_URL, api } from "../../utils/api";
+import { api } from "../../utils/api";
+import { ROUTES } from "../../utils/routes";
+import { useAdminQuery } from "../../utils/useAdminQuery";
+import { normalizeProductImageUrl } from "../../services/firestoreService";
 import { AdminHeader } from "../../components/admin/AdminHeader";
+import { AdminLoadError } from "../../components/admin/AdminLoadError";
 import { AdminDrawer } from "../../components/admin/AdminDrawer";
 import { CrudModal, FieldDef } from "../../components/admin/CrudModal";
 import { formatRupees } from "../../utils/currency";
@@ -68,79 +73,39 @@ const FIELDS: FieldDef[] = [
 
 export default function ProductsScreen() {
   const insets = useSafeAreaInsets();
+  const { dashboard } = useLocalSearchParams<{ dashboard?: string }>();
+  const availableOnly = dashboard === "available";
   const [drawerOpen,  setDrawerOpen]  = useState(false);
-  const [products,    setProducts]    = useState<Product[]>([]);
-  const [filtered,    setFiltered]    = useState<Product[]>([]);
-  const [loading,     setLoading]     = useState(true);
-  const [refreshing,  setRefreshing]  = useState(false);
   const [search,      setSearch]      = useState("");
   const [modalOpen,   setModalOpen]   = useState(false);
   const [editItem,    setEditItem]    = useState<Product | null>(null);
   const [saving,      setSaving]      = useState(false);
 
-  const fetchProducts = useCallback(async (isRefresh = false) => {
-    try {
-      if (isRefresh) setRefreshing(true);
-      const res = await api.get<{ success: boolean; products: any[] }>("/api/products?limit=500");
-      if (res?.products && Array.isArray(res.products)) {
-        const mapped: Product[] = res.products.map((p) => {
-          let img = p.imageUrl || "";
-          if (img.startsWith("/photo-") || img.startsWith("photo-")) {
-            img = `https://images.unsplash.com/${img.replace(/^\//, "")}`;
-          } else if (img.startsWith("/uploads/")) {
-            img = `${API_BASE_URL}${img}`;
-          }
-
-          return {
-            id:           p.id || p._id,
-            state:        p.stateName || p.state || "",
-            name:         p.title || p.name || "",
-            categoryId:   p.categoryId || "",
-            description:  p.description || "",
-            imageUrl:     img,
-            emoji:        p.emoji || "🛍️",
-            price:        Number(p.price || 0),
-            stock:        Number(p.stock ?? 0),
-            source:       "root",
-            availability: p.availability || "available",
-            serviceCity:  p.city || p.serviceCity || "",
-            createdAt:    p.createdAt,
-            updatedAt:    p.updatedAt,
-          };
-        });
-
-        mapped.sort((a, b) => a.state.localeCompare(b.state) || a.name.localeCompare(b.name));
-        setProducts(mapped);
-      }
-    } catch (err: any) {
-      console.warn("Error fetching products from MongoDB:", err);
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    fetchProducts();
-    const interval = setInterval(() => {
-      fetchProducts();
-    }, 10000);
-    return () => clearInterval(interval);
-  }, [fetchProducts]);
-
-  useEffect(() => {
-    const q = search.toLowerCase();
-    setFiltered(
-      q
-        ? products.filter(
-            (p) =>
-              p.name.toLowerCase().includes(q) ||
-              p.state.toLowerCase().includes(q) ||
-              p.serviceCity.toLowerCase().includes(q),
-          )
-        : products,
-    );
-  }, [search, products]);
+  const endpoint = availableOnly ? "/api/orders/stats/available" : "/api/products?limit=500";
+  const { data, failed, loading, refreshing, reload: fetchProducts } = useAdminQuery<{
+    success: boolean; products: any[];
+  }>(endpoint);
+  const products = useMemo(() => (data?.products ?? []).map((product): Product => ({
+    id: product.id || product._id,
+    state: product.stateName || product.state || "",
+    name: product.title || product.name || "",
+    categoryId: product.categoryId || "",
+    description: product.description || "",
+    imageUrl: normalizeProductImageUrl(product.imageUrl),
+    emoji: product.emoji || "🛍️",
+    price: Number(product.price || 0),
+    stock: Number(product.stock ?? 0),
+    source: "root",
+    availability: product.availability || "available",
+    serviceCity: product.city || product.serviceCity || "",
+    createdAt: product.createdAt,
+    updatedAt: product.updatedAt,
+  })).sort((a, b) => a.state.localeCompare(b.state) || a.name.localeCompare(b.name)), [data]);
+  const query = search.trim().toLowerCase();
+  const filtered = query ? products.filter((product) => (
+    product.name.toLowerCase().includes(query) || product.state.toLowerCase().includes(query) ||
+    product.serviceCity.toLowerCase().includes(query)
+  )) : products;
 
   const openAdd = () => {
     setEditItem(null);
@@ -265,10 +230,18 @@ export default function ProductsScreen() {
     </View>
   );
 
+  const emptyMessage = query ? "No results." : availableOnly ? "No in-stock items found." : "No products. Tap + to add.";
+
   return (
     <View style={styles.screen}>
       <StatusBar barStyle="light-content" />
-      <AdminHeader title="Products" onMenuPress={() => setDrawerOpen(true)} />
+      <AdminHeader
+        title={availableOnly ? "Available Items" : "Products"}
+        onBack={availableOnly ? () => router.dismissTo(ROUTES.adminDashboard) : undefined}
+        onMenuPress={() => setDrawerOpen(true)}
+      />
+
+      {failed && <AdminLoadError message="Could not load products." onRetry={() => void fetchProducts()} />}
 
       <View style={styles.searchBar}>
         <Ionicons name="search-outline" size={18} color="#9CA3AF" />
@@ -295,11 +268,11 @@ export default function ProductsScreen() {
           renderItem={renderItem}
           contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + 80 }]}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => fetchProducts(true)} tintColor={PRIMARY} />}
-          ListEmptyComponent={
+          ListEmptyComponent={data ? (
             <View style={styles.emptyBox}>
-              <Text style={styles.emptyText}>{search ? "No results." : "No products. Tap + to add."}</Text>
+              <Text style={styles.emptyText}>{emptyMessage}</Text>
             </View>
-          }
+          ) : undefined}
         />
       )}
 
