@@ -1,6 +1,7 @@
+import { colors } from "../brand";
 import { Link, router } from "expo-router";
 import { useState } from "react";
-import { Alert, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { AuthButton } from "../components/auth/AuthButton";
 import { AuthCard } from "../components/auth/AuthCard";
 import { AuthField } from "../components/auth/AuthField";
@@ -8,21 +9,26 @@ import { OtpInput } from "../components/auth/OtpInput";
 import { api } from "../utils/api";
 import { resetPasswordWithOtp } from "../utils/auth";
 import { ROUTES } from "../utils/routes";
-import { AuthErrors, validateEmail, validatePassword, validateConfirmPassword } from "../utils/validation";
+import { AuthErrors, validateEmail, validatePassword, validateConfirmPassword, validateOtp } from "../utils/validation";
 
 export default function ResetPasswordScreen() {
-  const [step, setStep] = useState<"request" | "reset">("request");
+  const [step, setStep] = useState<"request" | "reset" | "success">("request");
   const [email, setEmail] = useState("");
   const [otp, setOtp] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [errors, setErrors] = useState<AuthErrors>({});
+  const [requestError, setRequestError] = useState("");
+  const [codeResent, setCodeResent] = useState(false);
   const [loading, setLoading] = useState(false);
   const [resetKey, setResetKey] = useState(0);
 
   const normalizedEmail = email.trim().toLowerCase();
 
   const handleSendReset = async () => {
+    if (loading) return;
+    setRequestError("");
+    setCodeResent(false);
     const emailError = validateEmail(normalizedEmail);
     setErrors({ email: emailError });
     if (emailError) return;
@@ -32,17 +38,15 @@ export default function ResetPasswordScreen() {
       await api.post("/api/auth/send-reset-otp", { email: normalizedEmail });
       setOtp("");
       setResetKey((key) => key + 1);
-      Alert.alert(
-        "Verification Code Sent",
-        `We have sent a 6-digit reset code to ${normalizedEmail}. Please check your inbox and spam folder.`
-      );
+      setCodeResent(step === "reset");
       setStep("reset");
-    } catch (error: any) {
-      if (error?.status === 404) {
-        setErrors({ email: error.message });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Could not send the reset code. Please try again.";
+      if ((error as { status?: number })?.status === 404) {
+        setErrors({ email: message });
         setStep("request");
       } else {
-        Alert.alert("Error", error?.message || "Could not send the reset code. Please try again.");
+        setRequestError(message);
       }
     } finally {
       setLoading(false);
@@ -50,6 +54,9 @@ export default function ResetPasswordScreen() {
   };
 
   const handleResetPassword = async () => {
+    if (loading) return;
+    setRequestError("");
+    setCodeResent(false);
     const cleanPassword = newPassword.trim();
     const cleanConfirm = confirmPassword.trim();
     const cleanOtp = otp.trim();
@@ -57,33 +64,45 @@ export default function ResetPasswordScreen() {
     const nextErrors: AuthErrors = {
       password: validatePassword(cleanPassword),
       confirmPassword: validateConfirmPassword(cleanPassword, cleanConfirm),
+      otp: validateOtp(cleanOtp),
     };
-
-    if (!cleanOtp || cleanOtp.length !== 6) {
-      nextErrors.phone = "Please enter the 6-digit verification code.";
-    }
 
     setErrors(nextErrors);
     if (Object.values(nextErrors).some(Boolean)) return;
 
     try {
       setLoading(true);
-      await resetPasswordWithOtp(normalizedEmail, cleanOtp, cleanPassword);
-      Alert.alert(
-        "Password Reset Successful",
-        "Your password has been reset successfully. You can now sign in with your new password.",
-        [{ text: "Sign in", onPress: () => router.replace(ROUTES.login) }]
-      );
-    } catch (error: any) {
-      Alert.alert("Reset Failed", error?.message || "Could not reset password. Please check the code and try again.");
+      const confirmed = await resetPasswordWithOtp(normalizedEmail, cleanOtp, cleanPassword);
+      if (!confirmed) {
+        throw new Error("Could not confirm the password change. Please try again.");
+      }
+      setOtp("");
+      setNewPassword("");
+      setConfirmPassword("");
+      setStep("success");
+    } catch (error) {
+      setRequestError(error instanceof Error ? error.message : "Could not reset your password. Please try again.");
     } finally {
       setLoading(false);
     }
   };
 
+  if (step === "success") {
+    return (
+      <AuthCard title="Password changed successfully" subtitle="Sign in with your new password.">
+        <AuthButton label="Sign In" onPress={() => router.replace(ROUTES.login)} />
+      </AuthCard>
+    );
+  }
+
+  const errorMessage = requestError ? (
+    <Text accessibilityRole="alert" style={styles.errorMessage}>{requestError}</Text>
+  ) : null;
+
   return (
     <AuthCard
       title={step === "request" ? "Forgot password" : "Set New Password"}
+      scrollable={step === "reset"}
       subtitle={
         step === "request"
           ? "Enter your email to receive a password reset code."
@@ -108,6 +127,7 @@ export default function ResetPasswordScreen() {
             textContentType="emailAddress"
           />
 
+          {errorMessage}
           <AuthButton
             label="Send reset code"
             onPress={handleSendReset}
@@ -125,7 +145,11 @@ export default function ResetPasswordScreen() {
         <>
           <View style={styles.emailBadge}>
             <Text style={styles.emailBadgeText}>{normalizedEmail}</Text>
-            <TouchableOpacity onPress={() => setStep("request")} disabled={loading}>
+            <TouchableOpacity onPress={() => {
+              setRequestError("");
+              setCodeResent(false);
+              setStep("request");
+            }} disabled={loading}>
               <Text style={styles.changeLink}>Change</Text>
             </TouchableOpacity>
           </View>
@@ -135,9 +159,9 @@ export default function ResetPasswordScreen() {
             onComplete={(val) => setOtp(val)}
             onChange={(val) => {
               setOtp(val);
-              if (errors.phone) setErrors((e) => ({ ...e, phone: "" }));
+              if (errors.otp) setErrors((e) => ({ ...e, otp: "" }));
             }}
-            error={errors.phone}
+            error={errors.otp}
             resetKey={resetKey}
           />
 
@@ -167,6 +191,12 @@ export default function ResetPasswordScreen() {
             autoComplete="password-new"
           />
 
+          {errorMessage}
+          {codeResent && (
+            <Text accessibilityLiveRegion="polite" style={styles.resendNotice}>
+              A new reset code was sent. Check your inbox and spam folder.
+            </Text>
+          )}
           <AuthButton
             label="Reset Password"
             onPress={handleResetPassword}
@@ -189,13 +219,13 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    backgroundColor: "#F3F4F6",
+    backgroundColor: colors.canvas,
     borderRadius: 8,
     paddingVertical: 10,
     paddingHorizontal: 14,
     marginBottom: 16,
     borderWidth: 1,
-    borderColor: "#E5E7EB",
+    borderColor: colors.border,
   },
   emailBadgeText: {
     color: "#374151",
@@ -203,7 +233,7 @@ const styles = StyleSheet.create({
     fontWeight: "600",
   },
   changeLink: {
-    color: "#16A34A",
+    color: colors.primary,
     fontSize: 13,
     fontWeight: "700",
   },
@@ -213,23 +243,33 @@ const styles = StyleSheet.create({
     color: "#374151",
     marginBottom: 8,
   },
+  errorMessage: {
+    color: colors.danger,
+    fontSize: 14,
+    marginBottom: 12,
+  },
+  resendNotice: {
+    color: "#374151",
+    fontSize: 14,
+    marginBottom: 12,
+  },
   resendRow: {
     marginTop: 14,
     alignItems: "center",
   },
   resendText: {
-    color: "#16A34A",
+    color: colors.primary,
     fontSize: 14,
     fontWeight: "600",
   },
   footerText: {
-    color: "#6B7280",
+    color: colors.muted,
     fontSize: 14,
     textAlign: "center",
     marginTop: 16,
   },
   linkText: {
-    color: "#16A34A",
+    color: colors.primary,
     fontWeight: "600",
   },
 });

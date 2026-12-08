@@ -1,20 +1,21 @@
-import { Ionicons } from "@expo/vector-icons";
-import { router } from "expo-router";
+import { colors } from "../brand";
+import Ionicons from "@expo/vector-icons/Ionicons";
+import { router, type Href } from "expo-router";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ROUTES } from "../utils/routes";
 
 type TabKey = "dashboard" | "search" | "orders" | "profile";
 
-const PRIMARY = "#16A34A";
-const TEXT = "#6B7280";
+const PRIMARY = colors.primary;
+const TEXT = colors.muted;
 
 const tabs: {
   key: TabKey;
   label: string;
   icon: keyof typeof Ionicons.glyphMap;
   activeIcon: keyof typeof Ionicons.glyphMap;
-  route: any;
+  route: Href;
 }[] = [
   { key: "dashboard", label: "Home", icon: "home-outline", activeIcon: "home", route: ROUTES.home },
   { key: "search", label: "Search", icon: "search-outline", activeIcon: "search", route: ROUTES.search },
@@ -37,7 +38,7 @@ export function MainTabs({ active }: { active: TabKey }) {
             onPress={() => {
               if (!selected) router.replace(tab.route);
             }}
-            style={styles.tab}
+            style={[styles.tab, selected && styles.tabActive]}
           >
             <View style={[styles.iconPill, selected && styles.iconPillActive]}>
               <Ionicons
@@ -65,14 +66,15 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     minHeight: MAIN_TABS_HEIGHT,
+    borderTopColor: colors.border,
+    borderTopWidth: 1,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-around",
     backgroundColor: "#FFFFFF",
-    borderTopWidth: 1,
-    borderTopColor: "#E5E7EB",
-    paddingTop: 6,
-    paddingHorizontal: 6,
+    paddingTop: 5,
+    paddingHorizontal: 8,
+    gap: 4,
     shadowColor: "#000",
     shadowOffset: { width: 0, height: -4 },
     shadowOpacity: 0.06,
@@ -84,7 +86,10 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: 2,
+    minHeight: 48,
+    borderRadius: 12,
   },
+  tabActive: { backgroundColor: colors.primaryTint },
   iconPill: {
     width: 42,
     height: 28,
@@ -93,16 +98,16 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   iconPillActive: {
-    backgroundColor: "#DCFCE7",
+    backgroundColor: colors.primarySoft,
   },
   label: {
     color: TEXT,
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: "700",
   },
   labelActive: {
     color: PRIMARY,
-    fontWeight: "900",
+    fontWeight: "800",
   },
 });
 

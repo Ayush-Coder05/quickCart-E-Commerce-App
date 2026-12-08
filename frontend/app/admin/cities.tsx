@@ -1,3 +1,4 @@
+import { colors } from "../../brand";
 // app/admin/cities.tsx
 //
 // Admin CRUD for service cities/areas via MongoDB FastAPI backend (/api/cities)
@@ -15,7 +16,7 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { api } from "../../utils/api";
@@ -23,8 +24,8 @@ import { AdminHeader } from "../../components/admin/AdminHeader";
 import { AdminDrawer } from "../../components/admin/AdminDrawer";
 import { CrudModal, FieldDef } from "../../components/admin/CrudModal";
 
-const PRIMARY = "#16A34A";
-const BG      = "#F3F4F6";
+const PRIMARY = colors.primary;
+const BG      = colors.canvas;
 
 interface City {
   id:        string;
@@ -139,14 +140,14 @@ export default function CitiesScreen() {
 
   const renderItem = ({ item }: { item: City }) => (
     <View style={styles.card}>
-      <View style={[styles.statusDot, { backgroundColor: item.active ? "#10B981" : "#D1D5DB" }]} />
+      <View style={[styles.statusDot, { backgroundColor: item.active ? "#10B981" : colors.border }]} />
       <View style={{ flex: 1 }}>
         <Text style={styles.cardName}>{item.name}</Text>
         <View style={styles.metaRow}>
-          <Ionicons name="location-outline" size={12} color="#9CA3AF" />
+          <Ionicons name="location-outline" size={12} color={colors.subtle} />
           <Text style={styles.cardMeta}>{item.state}</Text>
-          <View style={[styles.activeBadge, { backgroundColor: item.active ? "#DCFCE7" : "#F3F4F6" }]}>
-            <Text style={[styles.activeText, { color: item.active ? "#15803D" : "#6B7280" }]}>
+          <View style={[styles.activeBadge, { backgroundColor: item.active ? colors.primarySoft : colors.canvas }]}>
+            <Text style={[styles.activeText, { color: item.active ? colors.primaryDark : colors.muted }]}>
               {item.active ? "Active" : "Inactive"}
             </Text>
           </View>
@@ -156,7 +157,7 @@ export default function CitiesScreen() {
         <Ionicons name="create-outline" size={18} color={PRIMARY} />
       </Pressable>
       <Pressable onPress={() => handleDelete(item)} style={styles.actionBtn} hitSlop={4}>
-        <Ionicons name="trash-outline" size={18} color="#DC2626" />
+        <Ionicons name="trash-outline" size={18} color={colors.danger} />
       </Pressable>
     </View>
   );
@@ -168,17 +169,17 @@ export default function CitiesScreen() {
 
       {/* Search */}
       <View style={styles.searchBar}>
-        <Ionicons name="search-outline" size={18} color="#9CA3AF" />
+        <Ionicons name="search-outline" size={18} color={colors.subtle} />
         <TextInput
           style={styles.searchInput}
           value={search}
           onChangeText={setSearch}
           placeholder="Search by city or state..."
-          placeholderTextColor="#9CA3AF"
+          placeholderTextColor={colors.subtle}
         />
         {search ? (
           <Pressable onPress={() => setSearch("")}>
-            <Ionicons name="close-circle" size={18} color="#9CA3AF" />
+            <Ionicons name="close-circle" size={18} color={colors.subtle} />
           </Pressable>
         ) : null}
       </View>
@@ -199,7 +200,7 @@ export default function CitiesScreen() {
           windowSize={10}
           ListEmptyComponent={
             <View style={styles.emptyBox}>
-              <Ionicons name="location-outline" size={40} color="#D1D5DB" />
+              <Ionicons name="location-outline" size={40} color={colors.border} />
               <Text style={styles.emptyText}>
                 {search ? "No cities match your search." : "No cities yet. Tap + to add."}
               </Text>
@@ -235,11 +236,11 @@ const styles = StyleSheet.create({
     flexDirection: "row", alignItems: "center", gap: 8,
     margin: 16, backgroundColor: "#fff", borderRadius: 12,
     paddingHorizontal: 14, paddingVertical: 10,
-    borderWidth: 1, borderColor: "#E5E7EB",
+    borderWidth: 1, borderColor: colors.border,
   },
-  searchInput: { flex: 1, fontSize: 14, color: "#1F2937" },
+  searchInput: { flex: 1, fontSize: 14, color: colors.ink },
   loadingBox:  { flex: 1, justifyContent: "center", alignItems: "center", gap: 12 },
-  loadingText: { color: "#6B7280", fontSize: 14 },
+  loadingText: { color: colors.muted, fontSize: 14 },
   list:        { paddingHorizontal: 16 },
   card: {
     flexDirection: "row", alignItems: "center", gap: 10,
@@ -248,14 +249,14 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.04, shadowRadius: 3, elevation: 2,
   },
   statusDot:  { width: 10, height: 10, borderRadius: 5, marginTop: 2 },
-  cardName:   { fontSize: 15, fontWeight: "700", color: "#1F2937" },
+  cardName:   { fontSize: 15, fontWeight: "700", color: colors.ink },
   metaRow:    { flexDirection: "row", alignItems: "center", marginTop: 4, gap: 6 },
-  cardMeta:   { fontSize: 12, color: "#6B7280", flex: 1 },
+  cardMeta:   { fontSize: 12, color: colors.muted, flex: 1 },
   activeBadge: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6 },
   activeText:  { fontSize: 11, fontWeight: "700" },
   actionBtn:  { padding: 8 },
   emptyBox:   { padding: 40, alignItems: "center", gap: 12 },
-  emptyText:  { color: "#9CA3AF", fontSize: 14, textAlign: "center" },
+  emptyText:  { color: colors.subtle, fontSize: 14, textAlign: "center" },
   fab: {
     position: "absolute", right: 20,
     width: 56, height: 56, borderRadius: 28,

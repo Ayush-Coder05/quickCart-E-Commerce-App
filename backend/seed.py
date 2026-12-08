@@ -2,7 +2,7 @@ import os
 import re
 import bcrypt
 from datetime import datetime, timedelta, timezone
-from pymongo import MongoClient
+from pymongo import MongoClient, UpdateOne
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -57,87 +57,6 @@ INDIAN_STATES = [
     "Uttarakhand",
     "West Bengal",
 ]
-
-# Verified high-quality matching picture URLs by item keyword
-PICTURE_MAP = {
-    "apple": "https://images.unsplash.com/photo-1560806887-1e4cd0b6cbd6?w=600",
-    "banana": "https://images.unsplash.com/photo-1571771894821-ce9b6c11b08e?w=600",
-    "mango": "https://images.unsplash.com/photo-1553279768-865429fa0078?w=600",
-    "orange": "https://images.unsplash.com/photo-1582979512210-99b6a53386f9?w=600",
-    "tomato": "https://images.unsplash.com/photo-1592924357228-91a4daadcfea?w=600",
-    "potato": "https://images.unsplash.com/photo-1518977676601-b53f82aba655?w=600",
-    "onion": "https://images.unsplash.com/photo-1618512496248-a07fe83aa8cb?w=600",
-    "spinach": "https://images.unsplash.com/photo-1576045057995-568f588f82fb?w=600",
-    "palak": "https://images.unsplash.com/photo-1576045057995-568f588f82fb?w=600",
-    "atta": "https://images.unsplash.com/photo-1509440159596-0249088772ff?w=600",
-    "rice": "https://images.unsplash.com/photo-1586201375761-83865001e31c?w=600",
-    "oil": "https://images.unsplash.com/photo-1474979266404-7eaacbcd87c5?w=600",
-    "dal": "https://images.unsplash.com/photo-1585994192701-f1a505c8574a?w=600",
-    "milk": "https://images.unsplash.com/photo-1550583724-b2692b85b150?w=600",
-    "butter": "https://images.unsplash.com/photo-1589985270826-4b7bb135bc9d?w=600",
-    "bread": "https://images.unsplash.com/photo-1509440159596-0249088772ff?w=600",
-    "egg": "https://images.unsplash.com/photo-1582722872445-44dc5f7e3c8f?w=600",
-    "cheese": "https://images.unsplash.com/photo-1624806992066-5ffcf7ca186b?w=600",
-    "paneer": "https://images.unsplash.com/photo-1631452180519-c014fe946bc7?w=600",
-    "curd": "https://images.unsplash.com/photo-1488477181946-6428a0291777?w=600",
-    "doi": "https://images.unsplash.com/photo-1488477181946-6428a0291777?w=600",
-    "ghee": "https://images.unsplash.com/photo-1631452180519-c014fe946bc7?w=600",
-    "chips": "https://images.unsplash.com/photo-1566478989037-eec170784d0b?w=600",
-    "namkeen": "https://images.unsplash.com/photo-1621996346565-e3d5d628169e?w=600",
-    "sev": "https://images.unsplash.com/photo-1621996346565-e3d5d628169e?w=600",
-    "bakarwadi": "https://images.unsplash.com/photo-1621996346565-e3d5d628169e?w=600",
-    "biscuit": "https://images.unsplash.com/photo-1558961363-fa8fdf82db35?w=600",
-    "cookie": "https://images.unsplash.com/photo-1558961363-fa8fdf82db35?w=600",
-    "coke": "https://images.unsplash.com/photo-1554866585-cd94860890b7?w=600",
-    "cola": "https://images.unsplash.com/photo-1554866585-cd94860890b7?w=600",
-    "juice": "https://images.unsplash.com/photo-1600271886742-f049cd451bba?w=600",
-    "coffee": "https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?w=600",
-    "tea": "https://images.unsplash.com/photo-1576092768241-dec231879fc3?w=600",
-    "noodle": "https://images.unsplash.com/photo-1612927601601-6638404737ce?w=600",
-    "maggi": "https://images.unsplash.com/photo-1612927601601-6638404737ce?w=600",
-    "oats": "https://images.unsplash.com/photo-1586444248902-2f64eddc13df?w=600",
-    "medicine": "https://images.unsplash.com/photo-1584308666744-24d5c474f2ae?w=600",
-    "tablet": "https://images.unsplash.com/photo-1584308666744-24d5c474f2ae?w=600",
-    "spray": "https://images.unsplash.com/photo-1607613009820-a29f7bb81c04?w=600",
-    "handwash": "https://images.unsplash.com/photo-1584308666744-24d5c474f2ae?w=600",
-    "soap": "https://images.unsplash.com/photo-1607613009820-a29f7bb81c04?w=600",
-    "paste": "https://images.unsplash.com/photo-1559591937-e62fb330bc1f?w=600",
-    "shampoo": "https://images.unsplash.com/photo-1535585209827-a15fcdbc4c2d?w=600",
-    "detergent": "https://images.unsplash.com/photo-1585842378054-ee2e52f94ba2?w=600",
-    "earphone": "https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=600",
-    "battery": "https://images.unsplash.com/photo-1619725002198-6a689b72f41d?w=600",
-    "diaper": "https://images.unsplash.com/photo-1519689680058-324335c77eba?w=600",
-    "dog": "https://images.unsplash.com/photo-1589924691995-400dc9ecc119?w=600",
-    "cat": "https://images.unsplash.com/photo-1514888286974-6c03e2ca1dba?w=600",
-    "sweet": "https://images.unsplash.com/photo-1601050690597-df0568f70950?w=600",
-    "mithai": "https://images.unsplash.com/photo-1601050690597-df0568f70950?w=600",
-    "rasgulla": "https://images.unsplash.com/photo-1601050690597-df0568f70950?w=600",
-    "petha": "https://images.unsplash.com/photo-1601050690597-df0568f70950?w=600",
-    "peda": "https://images.unsplash.com/photo-1601050690597-df0568f70950?w=600",
-    "pak": "https://images.unsplash.com/photo-1601050690597-df0568f70950?w=600",
-    "chilli": "https://images.unsplash.com/photo-1588252303782-cb80119abd6d?w=600",
-    "chutney": "https://images.unsplash.com/photo-1589301760014-d929f3979dbc?w=600",
-    "pickle": "https://images.unsplash.com/photo-1589301760014-d929f3979dbc?w=600",
-    "sauce": "https://images.unsplash.com/photo-1589301760014-d929f3979dbc?w=600",
-    "masala": "https://images.unsplash.com/photo-1596040033229-a9821ebd058d?w=600",
-    "spices": "https://images.unsplash.com/photo-1596040033229-a9821ebd058d?w=600",
-    "parotta": "https://images.unsplash.com/photo-1565557623262-b51c2513a641?w=600",
-    "biryani": "https://images.unsplash.com/photo-1589302168068-964664d93dc0?w=600",
-    "cashew": "https://images.unsplash.com/photo-1508061252224-43775270e0a1?w=600",
-    "almond": "https://images.unsplash.com/photo-1508061252224-43775270e0a1?w=600",
-    "walnut": "https://images.unsplash.com/photo-1508061252224-43775270e0a1?w=600",
-    "honey": "https://images.unsplash.com/photo-1587049352846-4a222e784d38?w=600",
-    "saffron": "https://images.unsplash.com/photo-1601050690597-df0568f70950?w=600",
-    "energy": "https://images.unsplash.com/photo-1622543925917-763c34d1a86e?w=600",
-    "default": "https://images.unsplash.com/photo-1542838132-92c53300491e?w=600"
-}
-
-def get_picture_for_name(name: str) -> str:
-    lower = name.lower()
-    for key, url in PICTURE_MAP.items():
-        if key in lower:
-            return url
-    return PICTURE_MAP["default"]
 
 # Regional specialties for major Indian states
 STATE_SPECIALTIES = {
@@ -333,30 +252,30 @@ def seed_database():
         {
             "id": "b_10min_global",
             "title": "⚡ 10-Minute Superfast Delivery",
-            "subtitle": "Groceries, daily essentials & medicines at lightning speed",
-            "imageUrl": "https://images.unsplash.com/photo-1542838132-92c53300491e?w=800",
-            "emoji": "🚀",
-            "gradientColors": ["#16A34A", "#15803D"],
+            "subtitle": "Browse groceries and home essentials in your delivery area.",
+            "imageUrl": "",
+
+
             "stateName": "All",
             "order": 1,
         },
         {
             "id": "b_festive_global",
             "title": "🎉 Big Grocery Savings Festival!",
-            "subtitle": "Up to 50% discount on cooking oils, atta, rice & snacks",
-            "imageUrl": "https://images.unsplash.com/photo-1607344645866-009c320b5ab8?w=800",
-            "emoji": "🛒",
-            "gradientColors": ["#F59E0B", "#D97706"],
+            "subtitle": "Find grains, cooking oils and snacks for your next shop.",
+            "imageUrl": "",
+
+
             "stateName": "All",
             "order": 2,
         },
         {
             "id": "b_fresh_global",
             "title": "🌿 Farm-Fresh Organic Harvest",
-            "subtitle": "100% naturally grown crisp fruits & leafy greens",
-            "imageUrl": "https://images.unsplash.com/photo-1610832958506-aa56368176cf?w=800",
-            "emoji": "🥑",
-            "gradientColors": ["#22C55E", "#16A34A"],
+            "subtitle": "Browse fruit and vegetables available near you.",
+            "imageUrl": "",
+
+
             "stateName": "All",
             "order": 3,
         },
@@ -367,10 +286,10 @@ def seed_database():
         banners.append({
             "id": f"b_state_{normalize_id(state)}",
             "title": f"⚡ Fast Delivery in {state}!",
-            "subtitle": f"Get local fresh staples & groceries delivered to your home in {state}",
-            "imageUrl": "https://images.unsplash.com/photo-1542838132-92c53300491e?w=800",
-            "emoji": "📍",
-            "gradientColors": ["#2563EB", "#1D4ED8"],
+            "subtitle": f"Find groceries and everyday staples for your area.",
+            "imageUrl": "",
+
+
             "stateName": state,
             "order": 1,
         })
@@ -379,7 +298,7 @@ def seed_database():
     db.banners.insert_many(banners)
     print(f"✅ Seeded {len(banners)} banners (Global + All 36 States)")
 
-    # 3. Products for EVERY State with Exact Matching Pictures
+    # 3. Products for every state. Real photos can be added by the catalog administrator.
     all_products = []
 
     # First, generate products for each of the 36 states
@@ -388,10 +307,11 @@ def seed_database():
 
         # Standard items for this state
         for item in STANDARD_STATE_ITEMS:
-            img = get_picture_for_name(item["name"])
+
             prod_id = f"p_{s_id}_{normalize_id(item['name'])}"
             all_products.append({
                 "id": prod_id,
+                "parentProductId": f"p_all_{normalize_id(item['name'])}",
                 "title": f"{item['name']} ({state})",
                 "categoryId": item["catId"],
                 "categoryName": item["catName"],
@@ -399,12 +319,12 @@ def seed_database():
                 "label": item["label"],
                 "rating": 4.6,
                 "emoji": item["emoji"],
-                "imageUrl": img,
+                "imageUrl": "",
                 "stateName": state,
                 "stateId": s_id,
                 "city": "",
                 "availability": "available",
-                "stock": 50,
+                "stock": 0,
                 "description": f"{item['desc']} Fresh local stock available in {state}.",
                 "tags": ["Fast Delivery", "Daily Need", state],
                 "createdAt": now,
@@ -414,7 +334,7 @@ def seed_database():
         # Local specialty items if available for this state
         if state in STATE_SPECIALTIES:
             for spec in STATE_SPECIALTIES[state]:
-                img = get_picture_for_name(spec["title"])
+
                 prod_id = f"p_{s_id}_{normalize_id(spec['title'])}"
                 all_products.append({
                     "id": prod_id,
@@ -425,7 +345,7 @@ def seed_database():
                     "label": spec["label"],
                     "rating": 4.9,
                     "emoji": spec["emoji"],
-                    "imageUrl": img,
+                    "imageUrl": "",
                     "stateName": state,
                     "stateId": s_id,
                     "city": "",
@@ -439,7 +359,7 @@ def seed_database():
 
     # Also add universal / general products without state restriction (stateName = "All")
     for item in STANDARD_STATE_ITEMS:
-        img = get_picture_for_name(item["name"])
+
         prod_id = f"p_all_{normalize_id(item['name'])}"
         all_products.append({
             "id": prod_id,
@@ -450,7 +370,7 @@ def seed_database():
             "label": item["label"],
             "rating": 4.8,
             "emoji": item["emoji"],
-            "imageUrl": img,
+            "imageUrl": "",
             "stateName": "All",
             "stateId": "all",
             "city": "",
@@ -462,9 +382,11 @@ def seed_database():
             "updatedAt": now,
         })
 
-    db.products.delete_many({})
-    db.products.insert_many(all_products)
-    print(f"✅ Seeded {len(all_products)} products across all 36 Indian states with matching pictures!")
+    result = db.products.bulk_write([
+        UpdateOne({"id": product["id"]}, {"$setOnInsert": product}, upsert=True)
+        for product in all_products
+    ])
+    print(f"✅ Added {result.upserted_count} new seed products.")
 
     # 4. Users (Admin + Ayush)
     admin_pw = hash_pw("Admin@123")
@@ -544,9 +466,9 @@ def seed_database():
             "userId": customer_id,
             "userEmail": "customer@quickcart.com",
             "items": [
-                {"id": "prod_milk", "title": "Amul Taaza Toned Fresh Milk", "quantity": 2, "price": 68, "imageUrl": PICTURE_MAP["milk"]},
-                {"id": "prod_bread", "title": "Britannia 100% Whole Wheat Brown Bread", "quantity": 1, "price": 50, "imageUrl": PICTURE_MAP["bread"]},
-                {"id": "prod_butter", "title": "Amul Salted Pasteurized Butter", "quantity": 1, "price": 275, "imageUrl": PICTURE_MAP["butter"]}
+                {"id": "prod_milk", "title": "Amul Taaza Toned Fresh Milk", "quantity": 2, "price": 68, "imageUrl": ""},
+                {"id": "prod_bread", "title": "Britannia 100% Whole Wheat Brown Bread", "quantity": 1, "price": 50, "imageUrl": ""},
+                {"id": "prod_butter", "title": "Amul Salted Pasteurized Butter", "quantity": 1, "price": 275, "imageUrl": ""}
             ],
             "total": 461,
             "subtotal": 461,
@@ -564,9 +486,9 @@ def seed_database():
             "userId": customer_id,
             "userEmail": "customer@quickcart.com",
             "items": [
-                {"id": "prod_apple", "title": "Crisp Royal Delicious Red Apples", "quantity": 1, "price": 149, "imageUrl": PICTURE_MAP["apple"]},
-                {"id": "prod_atta", "title": "Aashirvaad Superior Sharbati Atta", "quantity": 1, "price": 275, "imageUrl": PICTURE_MAP["atta"]},
-                {"id": "prod_maggi", "title": "Maggi 2-Minute Masala Instant Noodles", "quantity": 2, "price": 56, "imageUrl": PICTURE_MAP["maggi"]}
+                {"id": "prod_apple", "title": "Crisp Royal Delicious Red Apples", "quantity": 1, "price": 149, "imageUrl": ""},
+                {"id": "prod_atta", "title": "Aashirvaad Superior Sharbati Atta", "quantity": 1, "price": 275, "imageUrl": ""},
+                {"id": "prod_maggi", "title": "Maggi 2-Minute Masala Instant Noodles", "quantity": 2, "price": 56, "imageUrl": ""}
             ],
             "total": 536,
             "subtotal": 536,
@@ -580,9 +502,9 @@ def seed_database():
             "updatedAt": now
         }
     ]
-    db.orders.delete_many({})
-    db.orders.insert_many(orders)
-    print(f"✅ Seeded {len(orders)} sample orders")
+    if db.orders.count_documents({}, limit=1) == 0:
+        db.orders.insert_many(orders)
+        print(f"✅ Seeded {len(orders)} sample orders")
 
     print(f"✅ Added {seed_demo_cities(db)} demo service areas")
 

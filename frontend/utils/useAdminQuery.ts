@@ -6,7 +6,7 @@ import { api } from "./api";
 const REFRESH_INTERVAL_MS = 10_000;
 const REQUEST_TIMEOUT_MS = 15_000;
 
-export function useAdminQuery<T extends { success: boolean }>(endpoint: string) {
+export function useAdminQuery<T extends { success: boolean }>(endpoint: string, revision?: number) {
   const [result, setResult] = useState<{ endpoint: string; data: T | null; failed: boolean } | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const request = useRef<AbortController | null>(null);
@@ -53,7 +53,7 @@ export function useAdminQuery<T extends { success: boolean }>(endpoint: string) 
       request.current = null;
       ongoingRequest?.abort();
     };
-  }, [reload]));
+  }, [reload, revision]));
 
   const current = result?.endpoint === endpoint ? result : null;
   return { data: current?.data ?? null, failed: current?.failed ?? false, loading: !current, refreshing, reload };

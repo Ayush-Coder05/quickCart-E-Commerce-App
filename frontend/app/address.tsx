@@ -1,3 +1,4 @@
+import { colors, layout, type } from "../brand";
 // ─────────────────────────────────────────────────────────────────────────────
 //  app/address.tsx
 //
@@ -30,7 +31,7 @@ import {
   type TextInputInstance,
   type ScrollViewInstance,
 } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { router, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { getStoredUser } from "../utils/api";
@@ -42,14 +43,14 @@ import {
   updateAddress,
 } from "../services/addressService";
 
-const PRIMARY    = "#16A34A";
-const ACCENT     = "#DCFCE7";
-const BG         = "#F3F4F6";
-const TEXT_DARK  = "#1F2937";
+const PRIMARY    = colors.primary;
+const ACCENT     = colors.primarySoft;
+const BG         = colors.canvas;
+const TEXT_DARK  = colors.ink;
 const TEXT_MID   = "#374151";
-const TEXT_MUTED = "#6B7280";
-const BORDER     = "#D1D5DB";
-const ERROR_COL  = "#DC2626";
+const TEXT_MUTED = colors.muted;
+const BORDER     = colors.border;
+const ERROR_COL  = colors.danger;
 
 const LABELS: ("Home" | "Work" | "Other")[] = ["Home", "Work", "Other"];
 
@@ -125,7 +126,7 @@ const Field = React.memo(function Field({
         value={value}
         onChangeText={onChangeText}
         placeholder={placeholder}
-        placeholderTextColor="#9CA3AF"
+        placeholderTextColor={colors.subtle}
         keyboardType={keyboardType}
         maxLength={maxLength}
         multiline={multiline}
@@ -328,7 +329,7 @@ export default function AddressScreen() {
       <View
         style={[
           styles.header,
-          { paddingTop: Platform.OS === "ios" ? insets.top : (StatusBar.currentHeight ?? 0) },
+          { paddingTop: insets.top + 8 },
         ]}
       >
         <Pressable onPress={() => router.back()} style={styles.backBtn}>
@@ -427,7 +428,7 @@ export default function AddressScreen() {
           label="Landmark (optional)"
           value={form.landmark}
           onChangeText={setLandmark}
-          placeholder="e.g. Near Reliance Mart"
+          placeholder="e.g. Near the community library"
           inputRef={refLandmark}
           returnKeyType="next"
           onSubmitEditing={() => refCity.current?.focus()}
@@ -442,7 +443,7 @@ export default function AddressScreen() {
               value={form.city}
               onChangeText={setCity}
               placeholder="City"
-              placeholderTextColor="#9CA3AF"
+              placeholderTextColor={colors.subtle}
               returnKeyType="next"
               onSubmitEditing={() => refState.current?.focus()}
               blurOnSubmit={false}
@@ -457,7 +458,7 @@ export default function AddressScreen() {
               value={form.state}
               onChangeText={setStateName}
               placeholder="State"
-              placeholderTextColor="#9CA3AF"
+              placeholderTextColor={colors.subtle}
               returnKeyType="next"
               onSubmitEditing={() => refPostal.current?.focus()}
               blurOnSubmit={false}
@@ -526,7 +527,7 @@ export default function AddressScreen() {
           <Switch
             value={form.isDefault}
             onValueChange={(v) => setField("isDefault", v)}
-            trackColor={{ false: "#D1D5DB", true: PRIMARY }}
+            trackColor={{ false: colors.border, true: PRIMARY }}
             thumbColor="#fff"
           />
         </View>
@@ -557,14 +558,14 @@ const styles = StyleSheet.create({
     flexDirection: "row", alignItems: "center",
     paddingHorizontal: 16, paddingBottom: 14,
     backgroundColor: "#fff",
-    borderBottomWidth: 1, borderBottomColor: "#F3F4F6",
+    borderBottomWidth: 1, borderBottomColor: colors.canvas,
   },
   backBtn:     { padding: 4, marginRight: 8 },
   deleteBtn:   { padding: 4, marginLeft: 8 },
-  headerTitle: { flex: 1, fontSize: 18, fontWeight: "700", color: TEXT_DARK, textAlign: "center" },
+  headerTitle: { flex: 1, fontSize: 23, fontFamily: type.display, color: TEXT_DARK, textAlign: "center" },
 
   scroll:        { flex: 1 },
-  scrollContent: { padding: 16 },
+  scrollContent: { padding: 16, width: "100%", maxWidth: layout.formWidth, alignSelf: "center" },
 
   // Location button
   locBtn: {
@@ -576,11 +577,11 @@ const styles = StyleSheet.create({
 
   // Banner
   banner:            { borderRadius: 8, padding: 12, marginBottom: 16, borderWidth: 1 },
-  bannerSuccess:     { backgroundColor: "#DCFCE7", borderColor: "#86EFAC" },
+  bannerSuccess:     { backgroundColor: colors.primarySoft, borderColor: "#86EFAC" },
   bannerError:       { backgroundColor: "#FEF2F2", borderColor: "#FCA5A5" },
   bannerText:        { fontSize: 13, fontWeight: "500", lineHeight: 19 },
-  bannerTextSuccess: { color: "#15803D" },
-  bannerTextError:   { color: "#B91C1C" },
+  bannerTextSuccess: { color: colors.primaryDark },
+  bannerTextError:   { color: colors.danger },
 
   // Section
   sectionTitle: {
@@ -619,7 +620,7 @@ const styles = StyleSheet.create({
     flexDirection: "row", justifyContent: "space-between", alignItems: "center",
     backgroundColor: "#fff", borderRadius: 12, padding: 16,
     marginTop: 16,
-    borderWidth: 1, borderColor: "#E5E7EB",
+    borderWidth: 1, borderColor: colors.border,
   },
   defaultTitle: { fontSize: 15, fontWeight: "600", color: TEXT_DARK },
   defaultSub:   { fontSize: 12, color: TEXT_MUTED, marginTop: 2 },
@@ -627,7 +628,7 @@ const styles = StyleSheet.create({
   // Footer + Save
   footer: {
     backgroundColor: "#fff", paddingHorizontal: 16, paddingTop: 12,
-    borderTopWidth: 1, borderTopColor: "#E5E7EB",
+    borderTopWidth: 1, borderTopColor: colors.border,
   },
   saveBtn: {
     flexDirection: "row", alignItems: "center", justifyContent: "center",

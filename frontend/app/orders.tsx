@@ -1,4 +1,5 @@
-import { Ionicons } from "@expo/vector-icons";
+import { colors, type } from "../brand";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { router } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import {
@@ -17,18 +18,18 @@ import { formatRupees } from "../utils/currency";
 import { ROUTES } from "../utils/routes";
 import { getMyOrders } from "../services/orderService";
 
-const PRIMARY = "#16A34A";
-const BG = "#F3F4F6";
-const TEXT = "#1F2937";
-const MUTED = "#6B7280";
+const PRIMARY = colors.primary;
+const BG = colors.canvas;
+const TEXT = colors.ink;
+const MUTED = colors.muted;
 
 const STATUS_COLORS: Record<string, { bg: string; text: string }> = {
-  confirmed: { bg: "#16A34A", text: "#FFFFFF" },
+  confirmed: { bg: colors.primary, text: "#FFFFFF" },
   preparing: { bg: "#FEF3C7", text: "#D97706" },
   packed:    { bg: "#DBEAFE", text: "#1D4ED8" },
   outForDelivery: { bg: "#EDE9FE", text: "#6D28D9" },
-  delivered: { bg: "#F3F4F6", text: "#374151" },
-  cancelled: { bg: "#FEE2E2", text: "#DC2626" },
+  delivered: { bg: colors.canvas, text: "#374151" },
+  cancelled: { bg: "#FEE2E2", text: colors.danger },
 };
 
 const ACTIVE_STATUSES = new Set(["confirmed", "preparing", "packed", "outForDelivery"]);
@@ -161,7 +162,7 @@ export default function OrdersScreen() {
           }
           ListEmptyComponent={
             <View style={styles.emptyCard}>
-              <Ionicons name="receipt-outline" size={42} color="#D1D5DB" />
+              <Ionicons name="receipt-outline" size={42} color={colors.border} />
               <Text style={styles.emptyTitle}>No orders yet</Text>
               <Text style={styles.emptyText}>Items you order will appear here.</Text>
             </View>
@@ -223,9 +224,9 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     backgroundColor: "#FFFFFF",
     borderBottomWidth: 1,
-    borderBottomColor: "#E5E7EB",
+    borderBottomColor: colors.border,
   },
-  title: { fontSize: 22, fontWeight: "800", color: TEXT },
+  title: { fontSize: 30, fontFamily: type.display, color: TEXT },
   subtitle: { fontSize: 13, color: MUTED, marginTop: 2 },
   center: { flex: 1, alignItems: "center", justifyContent: "center" },
   card: {
@@ -233,7 +234,7 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     padding: 16,
     borderWidth: 1,
-    borderColor: "#E5E7EB",
+    borderColor: colors.border,
   },
   cardTop: {
     flexDirection: "row",
@@ -252,7 +253,7 @@ const styles = StyleSheet.create({
   etaRow: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "#F0FDF4",
+    backgroundColor: colors.primaryTint,
     borderRadius: 8,
     paddingHorizontal: 10,
     paddingVertical: 6,
@@ -265,13 +266,13 @@ const styles = StyleSheet.create({
     borderRadius: 4,
     backgroundColor: PRIMARY,
   },
-  etaText: { fontSize: 12, color: "#15803D" },
+  etaText: { fontSize: 12, color: colors.primaryDark },
   etaBold: { fontWeight: "700" },
   cardBottom: {
     marginTop: 14,
     paddingTop: 12,
     borderTopWidth: 1,
-    borderTopColor: "#F3F4F6",
+    borderTopColor: colors.canvas,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",

@@ -1,3 +1,4 @@
+import { colors } from "../../brand";
 import { router } from "expo-router";
 import { ActivityIndicator, FlatList, RefreshControl, StatusBar, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -13,7 +14,7 @@ interface RevenueResponse {
   orders: { orderId: string; customerName?: string | null; deliveredAt?: string | null; total: number }[];
 }
 
-const PRIMARY = "#16A34A";
+const PRIMARY = colors.primary;
 
 function deliveryDate(value?: string | null) {
   if (!value) return "Delivery date unavailable";
@@ -63,7 +64,7 @@ export default function RevenueScreen() {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: "#F3F4F6" },
+  screen: { flex: 1, backgroundColor: colors.canvas },
   loading: { flex: 1 },
   list: { padding: 16 },
   summary: { backgroundColor: "#fff", borderRadius: 12, padding: 16, marginBottom: 16, gap: 6 },
@@ -74,8 +75,8 @@ const styles = StyleSheet.create({
     borderRadius: 12, padding: 14, marginBottom: 10,
   },
   details: { flex: 1, gap: 3 },
-  orderId: { color: "#1F2937", fontSize: 14, fontWeight: "800" },
+  orderId: { color: colors.ink, fontSize: 14, fontWeight: "800" },
   customer: { color: "#374151", fontSize: 14 },
-  amount: { color: "#1F2937", fontSize: 15, fontWeight: "800", flexShrink: 1 },
+  amount: { color: colors.ink, fontSize: 15, fontWeight: "800", flexShrink: 1 },
   empty: { color: "#4B5563", textAlign: "center", marginTop: 24 },
 });

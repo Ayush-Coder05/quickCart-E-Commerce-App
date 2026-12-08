@@ -1,7 +1,8 @@
-import { Ionicons } from "@expo/vector-icons";
+import { colors, layout, type } from "../brand";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { router } from "expo-router";
 import { useEffect, useState } from "react";
-import { Alert, Pressable, StatusBar, StyleSheet, Text, View } from "react-native";
+import { Alert, Pressable, StatusBar, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { MainTabs, MAIN_TABS_HEIGHT } from "../components/MainTabs";
 import { logoutUser } from "../utils/auth";
@@ -9,10 +10,10 @@ import { ROUTES } from "../utils/routes";
 import { stateStore } from "../utils/stateStore";
 import { getStoredUser, api } from "../utils/api";
 
-const PRIMARY = "#16A34A";
-const BG = "#F3F4F6";
-const TEXT = "#1F2937";
-const MUTED = "#6B7280";
+const PRIMARY = colors.primary;
+const BG = colors.canvas;
+const TEXT = colors.ink;
+const MUTED = colors.muted;
 
 export default function ProfileScreen() {
   const insets = useSafeAreaInsets();
@@ -66,7 +67,7 @@ export default function ProfileScreen() {
         <Text style={styles.subtitle}>Account, delivery region, and admin access.</Text>
       </View>
 
-      <View style={styles.content}>
+      <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.profileCard}>
           <View style={styles.avatar}>
             <Text style={styles.avatarText}>{(name || "QC").slice(0, 2).toUpperCase()}</Text>
@@ -103,10 +104,10 @@ export default function ProfileScreen() {
         ) : null}
 
         <Pressable style={styles.logoutBtn} onPress={handleLogout}>
-          <Ionicons name="log-out-outline" size={20} color="#DC2626" />
+          <Ionicons name="log-out-outline" size={20} color={colors.danger} />
           <Text style={styles.logoutText}>Sign Out</Text>
         </Pressable>
-      </View>
+      </ScrollView>
 
       <MainTabs active="profile" />
     </View>
@@ -116,19 +117,19 @@ export default function ProfileScreen() {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: BG },
   header: { backgroundColor: "#FFFFFF", paddingHorizontal: 16, paddingTop: 14, paddingBottom: 12 },
-  title: { color: TEXT, fontSize: 24, fontWeight: "900" },
+  title: { color: TEXT, fontSize: 31, fontFamily: type.display },
   subtitle: { color: MUTED, fontSize: 13, marginTop: 3, fontWeight: "500" },
-  content: { padding: 16, gap: 12 },
-  profileCard: { flexDirection: "row", alignItems: "center", gap: 14, backgroundColor: "#FFFFFF", borderRadius: 16, borderWidth: 1, borderColor: "#E5E7EB", padding: 16 },
-  avatar: { width: 58, height: 58, borderRadius: 29, backgroundColor: "#DCFCE7", alignItems: "center", justifyContent: "center" },
+  content: { padding: 16, gap: 12, width: "100%", maxWidth: layout.formWidth, alignSelf: "center" },
+  profileCard: { flexDirection: "row", alignItems: "center", gap: 14, backgroundColor: "#FFFFFF", borderRadius: 16, borderWidth: 1, borderColor: colors.border, padding: 16 },
+  avatar: { width: 58, height: 58, borderRadius: 29, backgroundColor: colors.primarySoft, alignItems: "center", justifyContent: "center" },
   avatarText: { color: PRIMARY, fontSize: 19, fontWeight: "900" },
   name: { color: TEXT, fontSize: 17, fontWeight: "900" },
   email: { color: MUTED, fontSize: 13, marginTop: 3 },
-  row: { minHeight: 68, flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: "#FFFFFF", borderRadius: 14, borderWidth: 1, borderColor: "#E5E7EB", paddingHorizontal: 14 },
+  row: { minHeight: 68, flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: "#FFFFFF", borderRadius: 14, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 14 },
   rowTitle: { color: TEXT, fontSize: 14, fontWeight: "900" },
   rowSub: { color: MUTED, fontSize: 12, marginTop: 2 },
   adminBtn: { height: 50, borderRadius: 12, backgroundColor: PRIMARY, alignItems: "center", justifyContent: "center", flexDirection: "row", gap: 8 },
   adminText: { color: "#FFFFFF", fontSize: 14, fontWeight: "900" },
   logoutBtn: { height: 50, borderRadius: 12, backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: "#FECACA", alignItems: "center", justifyContent: "center", flexDirection: "row", gap: 8 },
-  logoutText: { color: "#DC2626", fontSize: 14, fontWeight: "900" },
+  logoutText: { color: colors.danger, fontSize: 14, fontWeight: "900" },
 });

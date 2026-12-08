@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "quickCart",
+    "name": "QuickCart",
     "slug": "quickCart",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -13,9 +13,9 @@
     "android": {
       "package": "com.ayushcoder05.quickcart",
       "adaptiveIcon": {
-        "backgroundColor": "#FFFFFF",
+        "backgroundColor": "#172F39",
         "foregroundImage": "./assets/images/quickcart-adaptive-icon.png",
-        "monochromeImage": "./assets/images/quickcart-adaptive-icon.png"
+        "monochromeImage": "./assets/images/quickcart-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
       "softwareKeyboardLayoutMode": "resize",
@@ -30,12 +30,12 @@
       [
         "expo-splash-screen",
         {
-          "image": "./assets/images/cart-logo.png",
-          "imageWidth": 280,
+          "image": "./assets/images/quickcart-splash.png",
+          "imageWidth": 168,
           "resizeMode": "contain",
-          "backgroundColor": "#FFFFFF",
+          "backgroundColor": "#172F39",
           "dark": {
-            "backgroundColor": "#FFFFFF"
+            "backgroundColor": "#172F39"
           }
         }
       ],
@@ -62,15 +62,6 @@
       "reactCompiler": true
     },
     "extra": {
-      "firebase": {
-        "apiKey": "AIzaSyDhQ166kRf-WO4xclX-NvSy2j8dtEyMCTw",
-        "authDomain": "quickcart-shared.firebaseapp.com",
-        "projectId": "quickcart-shared",
-        "storageBucket": "quickcart-shared.firebasestorage.app",
-        "messagingSenderId": "221503732530",
-        "appId": "1:221503732530:web:f7e20e123bec7f36ceb52b",
-        "measurementId": "G-ES1M12WKE6"
-      },
       "router": {},
       "eas": {
         "projectId": "bde50b43-91f0-4967-b5b8-b8ad12839883"

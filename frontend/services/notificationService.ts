@@ -75,7 +75,7 @@ export async function requestNotificationPermission(): Promise<NotificationPermi
     // ── Android: set up notification channel first ─────────────────────────
     if (Platform.OS === "android") {
       await Notifications.setNotificationChannelAsync("quickcart-default", {
-        name:             "quickCart Notifications",
+        name:             "QuickCart order updates",
         description:      "General alerts, deals, and order updates.",
         importance:       Notifications.AndroidImportance?.HIGH ?? 4,
         vibrationPattern: [0, 250, 250, 250],

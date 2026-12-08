@@ -1,3 +1,4 @@
+import { colors } from "../../brand";
 import { useEffect, useRef, useState } from "react";
 import {
   StyleSheet,
@@ -89,7 +90,7 @@ function OtpCell({
         selectTextOnFocus
         caretHidden={Platform.OS !== "web"}
         placeholder={isFocused ? "" : "·"}
-        placeholderTextColor="#9CA3AF"
+        placeholderTextColor={colors.subtle}
       />
     </Animated.View>
   );
@@ -216,34 +217,34 @@ const styles = StyleSheet.create({
     height:          CELL_SIZE,
     borderRadius:    12,
     borderWidth:     1.5,
-    borderColor:     "#D1D5DB",
-    backgroundColor: "#F9FAFB",
+    borderColor:     colors.border,
+    backgroundColor: colors.primaryTint,
     alignItems:      "center",
     justifyContent:  "center",
     overflow:        "hidden",
   },
   cellFocused: {
-    borderColor:     "#16A34A",
-    backgroundColor: "#DCFCE7",
+    borderColor:     colors.primary,
+    backgroundColor: colors.primarySoft,
   },
   cellFilled: {
     borderColor:     "#86EFAC",
-    backgroundColor: "#F0FDF4",
+    backgroundColor: colors.primaryTint,
   },
   cellError: {
-    borderColor:     "#EF4444",
+    borderColor:     colors.danger,
     backgroundColor: "#FEF2F2",
   },
   cellInput: {
     width:      CELL_SIZE,
     height:     CELL_SIZE,
     textAlign:  "center",
-    color:      "#1F2937",
+    color:      colors.ink,
     fontSize:   22,
     fontWeight: "800",
   },
   error: {
-    color:     "#EF4444",
+    color:     colors.danger,
     fontSize:  12,
     lineHeight: 17,
     marginTop: 8,

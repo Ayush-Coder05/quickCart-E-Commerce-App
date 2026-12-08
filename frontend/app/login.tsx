@@ -1,3 +1,4 @@
+import { colors } from "../brand";
 import { Link, router } from "expo-router";
 import { useState } from "react";
 import { Alert, StyleSheet, Text, View } from "react-native";
@@ -112,13 +113,13 @@ export default function LoginScreen() {
 
 const styles = StyleSheet.create({
   forgotRow: { alignItems: "flex-end", marginTop: -6, marginBottom: 20 },
-  link: { color: "#16A34A", fontSize: 13, fontWeight: "800" },
+  link: { color: colors.primary, fontSize: 13, fontWeight: "800" },
   footerText: {
-    color: "#6B7280",
+    color: colors.muted,
     fontSize: 14,
     lineHeight: 21,
     marginTop: 22,
     textAlign: "center",
   },
-  linkStrong: { color: "#16A34A", fontWeight: "900" },
+  linkStrong: { color: colors.primary, fontWeight: "900" },
 });

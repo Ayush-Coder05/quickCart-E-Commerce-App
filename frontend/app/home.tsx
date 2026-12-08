@@ -1,11 +1,9 @@
-import { LinearGradient } from "expo-linear-gradient";
+import { colors, layout, type } from "../brand";
 import { router, useFocusEffect } from "expo-router";
-import { useCallback, useEffect, useMemo, useRef, useState, memo } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, memo, type ComponentRef } from "react";
 import {
   ActivityIndicator,
-  Alert,
-  BackHandler,
-  Dimensions,
+  useWindowDimensions,
   FlatList,
   Platform,
   Pressable,
@@ -17,14 +15,9 @@ import {
   View,
   ToastAndroid,
   Modal,
+  type GestureResponderEvent,
 } from "react-native";
-import { Image } from "expo-image";
-import Animated, {
-  useAnimatedStyle,
-  useSharedValue,
-  withSpring,
-} from "react-native-reanimated";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
@@ -39,19 +32,18 @@ import { stateStore } from "../utils/stateStore";
 import { ROUTES } from "../utils/routes";
 import { formatRupees } from "../utils/currency";
 import { cartStore } from "../utils/cartStore";
+import { ProductImage, categoryGlyph } from "../components/ProductImage";
+import { Wordmark } from "../components/Wordmark";
 import { logoutUser } from "../utils/auth";
 import { getAuthToken, getStoredUser } from "../utils/api";
 import { MainTabs, MAIN_TABS_HEIGHT } from "../components/MainTabs";
 
-const { width: SW } = Dimensions.get("window");
-
-const CART_BAR_HEIGHT = 72; // pill height (paddingVertical 8*2 + inner 14*2 + content ~24)
-
-const PRIMARY_COLOR = "#16A34A";
-const ACCENT_COLOR = "#FFC200"; // Flipkart Minutes Yellow
-const BG_COLOR = "#F3F4F6";      // Light Gray App Background
-const TEXT_DARK = "#1F2937";
-const TEXT_MUTED = "#6B7280";
+const CART_BAR_HEIGHT = 72;
+const GRID_GAP = 12;
+const PRIMARY_COLOR = colors.primary;
+const BG_COLOR = colors.canvas;
+const TEXT_DARK = colors.ink;
+const TEXT_MUTED = colors.muted;
 
 interface CatalogContent {
   banners: FirestoreBanner[];
@@ -67,188 +59,119 @@ const EMPTY_CATALOG: CatalogContent = {
   loadFailed: false,
 };
 
-function BannerSlide({ item }: { item: FirestoreBanner }) {
-  const colors: readonly [string, string, ...string[]] = (() => {
-    if (Array.isArray(item.gradientColors) && item.gradientColors.length >= 2) {
-      return [item.gradientColors[0], item.gradientColors[1], ...item.gradientColors.slice(2)];
-    }
-    if (typeof item.gradientColors === "string") {
-      const parts = (item.gradientColors as string).trim().split(/\s+/);
-      if (parts.length >= 2) return [parts[0], parts[1], ...parts.slice(2)];
-    }
-    return ["#22C55E", "#16A34A", "#15803D"];
-  })();
+function BannerSlide({ item, width, index }: { item: FirestoreBanner; width: number; index: number }) {
+  const pale = index % 2 === 1;
+  const ink = pale ? colors.ink : colors.canvas;
 
   return (
-    <LinearGradient colors={colors} style={styles.bannerSlide} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}>
+    <View style={[styles.bannerSlide, { width, backgroundColor: pale ? colors.primarySoft : colors.primaryDark }]}>
       <View style={styles.bannerContent}>
-        <Text style={styles.bannerTitle}>{item.title}</Text>
-        {item.subtitle ? <Text style={styles.bannerSub}>{item.subtitle}</Text> : null}
-        <View style={styles.bannerBtn}>
-          <Text style={styles.bannerBtnText}>Shop Now</Text>
-        </View>
+        <Text style={[styles.bannerTitle, { color: ink }]}>{item.title}</Text>
+        {item.subtitle ? <Text style={[styles.bannerSub, { color: pale ? colors.muted : colors.primarySoft }]}>{item.subtitle}</Text> : null}
       </View>
-      {item.emoji ? (<Text style={styles.bannerEmoji}>{item.emoji}</Text>) : (<View style={styles.bannerIconFallback}><Ionicons name="bag-handle" size={42} color="rgba(255,255,255,0.92)" /></View>)}
-    </LinearGradient>
+      {width >= 300 ? (
+        <View style={styles.bannerArtwork} accessible={false}>
+          <View style={styles.bannerOutline} />
+          <View style={[styles.bannerOutline, styles.bannerOutlineOffset]} />
+          <View style={styles.bannerTile}>
+            <Ionicons name={pale ? "leaf-outline" : "basket-outline"} size={29} color={colors.primaryDark} />
+          </View>
+        </View>
+      ) : null}
+    </View>
   );
 }
 
-// Accepts a single stable `onSelectCat` so React.memo actually bails out:
-// only the circle whose `selected` prop flips will re-render.
-const CategoryCircle = memo(function CategoryCircle({
-  item,
-  selected,
-  onSelectCat,
-}: {
-  item: FirestoreCategory | { id: string; name: string; icon: string; color: string };
+const CategoryChip = memo(function CategoryChip({ item, selected, onSelectCat }: {
+  item: Pick<FirestoreCategory, "id" | "name" | "icon">;
   selected: boolean;
   onSelectCat: (id: string) => void;
 }) {
-  const scale = useSharedValue(1);
-  const anim = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
-
-  const handlePress = useCallback(() => {
-    scale.value = withSpring(0.92, { damping: 10 }, () => { scale.value = withSpring(1); });
-    onSelectCat(item.id);
-  }, [item.id, onSelectCat]);
-
-  const isImageUrl = typeof item.icon === "string" &&
-    (item.icon.startsWith("http://") || item.icon.startsWith("https://"));
-
   return (
-    <Animated.View style={anim}>
-      <Pressable onPress={handlePress} style={styles.categoryItem}>
-        <View style={[styles.categoryCircle, selected && styles.categoryCircleSelected]}>
-          {isImageUrl ? (
-            <Image
-              source={{ uri: item.icon }}
-              style={{ width: 44, height: 44, borderRadius: 10 }}
-              contentFit="cover"
-            />
-          ) : (
-            <Text style={styles.categoryEmoji}>{item.icon === "grid" ? "All" : item.icon}</Text>
-          )}
-        </View>
-        <Text style={[styles.categoryLabel, selected && styles.categoryLabelSelected]} numberOfLines={1}>
-          {item.name}
-        </Text>
-      </Pressable>
-    </Animated.View>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ selected }}
+      onPress={() => onSelectCat(item.id)}
+      style={[styles.categoryItem, selected && styles.categorySelected]}
+    >
+      {item.id === "all" ? (
+        <Ionicons name="grid-outline" size={18} color={PRIMARY_COLOR} />
+      ) : (
+        /^\p{Extended_Pictographic}/u.test(item.icon)
+          ? <Text style={styles.categoryEmoji} accessible={false}>{item.icon}</Text>
+          : <ProductImage uri={item.icon} fallbackIcon={categoryGlyph(item.name)} iconSize={18} style={styles.categoryIcon} />
+      )}
+      <Text style={[styles.categoryLabel, selected && styles.categoryLabelSelected]} numberOfLines={2}>{item.name}</Text>
+    </Pressable>
   );
 });
 
 function AddToCartControl({ count, onAdd, onRemove }: { count: number; onAdd: () => void; onRemove: () => void }) {
-  const scale = useSharedValue(1);
-  const anim = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
-
-  const pressAdd = (e: any) => {
-    if (e && e.stopPropagation) e.stopPropagation();
-    scale.value = withSpring(0.85, { damping: 8 }, () => { scale.value = withSpring(1); });
+  const pressAdd = (event: GestureResponderEvent) => {
+    event.stopPropagation();
     onAdd();
-    if (Platform.OS === 'android') {
-      ToastAndroid.show("Added to cart", ToastAndroid.SHORT);
-    }
+    if (Platform.OS === "android") ToastAndroid.show("Added to cart", ToastAndroid.SHORT);
   };
-  
-  const pressRemove = (e: any) => {
-    if (e && e.stopPropagation) e.stopPropagation();
+  const pressRemove = (event: GestureResponderEvent) => {
+    event.stopPropagation();
     onRemove();
   };
 
   if (count === 0) {
     return (
-      <Animated.View style={anim}>
-        <Pressable style={styles.addBtn} onPress={pressAdd}>
-          <Text style={styles.addBtnText}>ADD</Text>
-        </Pressable>
-      </Animated.View>
+      <Pressable accessibilityRole="button" style={styles.addBtn} onPress={pressAdd}>
+        <Text style={styles.addBtnText}>Add</Text>
+      </Pressable>
     );
   }
 
   return (
-    <Animated.View style={[styles.qtyControl, anim]}>
-      <Pressable style={styles.qtyBtn} onPress={pressRemove}>
+    <View style={styles.qtyControl}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Remove one" style={styles.qtyBtn} onPress={pressRemove}>
         <Text style={styles.qtyBtnText}>-</Text>
       </Pressable>
       <Text style={styles.qtyValue}>{count}</Text>
-      <Pressable style={styles.qtyBtn} onPress={pressAdd}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Add one" style={styles.qtyBtn} onPress={pressAdd}>
         <Text style={styles.qtyBtnText}>+</Text>
       </Pressable>
-    </Animated.View>
+    </View>
   );
 }
 
-const LOCAL_IMAGES: Record<string, any> = {
-  "Gala Apples": require("../assets/images/gala_apples.jpg"),
-  "Dashboard Air Freshener": require("../assets/images/dashboard_freshener.jpg"),
-  "Side Mirror Anti-Fog Film": require("../assets/images/antifog_film.jpg"),
-};
-
-const ProductCard = memo(function ProductCard({ item, cartCount, onAdd, onRemove }: { item: FirestoreProduct; cartCount: number; onAdd: () => void; onRemove: () => void }) {
-  const isOutOfStock = item.availability === "out_of_stock";
-  const itemTitle = item.title || (item as any).name;
-  // Local bundled images are only a fallback — admin-set imageUrl always wins
-  const localImage = !item.imageUrl ? LOCAL_IMAGES[itemTitle] : null;
+const ProductCard = memo(function ProductCard({ item, width, cartCount, onAdd, onRemove }: {
+  item: FirestoreProduct; width: number; cartCount: number; onAdd: () => void; onRemove: () => void;
+}) {
+  const isOutOfStock = item.availability === "out_of_stock" || item.availableStock === 0;
+  const canPurchase = item.availability === "available" && item.availableStock !== 0;
 
   return (
-    <View style={[styles.card, isOutOfStock && styles.cardOutOfStock]}>
+    <View style={[styles.card, { width }]}>
       <Pressable style={{ flex: 1 }} onPress={() => router.push({ pathname: "/product/[id]", params: { id: item.id, product: JSON.stringify(item) } })}>
-        {item.tags && item.tags.length > 0 ? (
-          <View style={styles.badge}>
-            <Text style={styles.badgeText}>{item.tags[0]}</Text>
-          </View>
-        ) : null}
-        
-        <View style={styles.cardEmojiContainer}>
-          {localImage ? (
-            <Image
-              source={localImage}
-              style={{ width: "100%", height: "100%" }}
-              contentFit="cover"
-            />
-          ) : item.imageUrl ? (
-            <Image
-              key={`${item.imageUrl}-${item.updatedAt || ''}`}
-              source={{ uri: item.updatedAt ? (item.imageUrl.includes('?') ? `${item.imageUrl}&t=${item.updatedAt}` : `${item.imageUrl}?t=${item.updatedAt}`) : item.imageUrl }}
-              style={{ width: "100%", height: "100%" }}
-              contentFit="cover"
-              cachePolicy={item.updatedAt ? "none" : "disk"}
-            />
-          ) : (
-            item.emoji ? (<Text style={styles.cardEmoji}>{item.emoji}</Text>) : (<Ionicons name="image-outline" size={34} color="#9CA3AF" />)
-          )}
-          {isOutOfStock && (
-            <View style={styles.outOfStockOverlay}>
-              <Text style={styles.outOfStockText}>SOLD OUT</Text>
-            </View>
-          )}
+        <View style={styles.cardImage}>
+          <ProductImage uri={item.imageUrl} updatedAt={item.updatedAt} category={item.categoryName} label={item.title} iconSize={34} />
         </View>
         
-        <Text style={styles.cardName} numberOfLines={2}>{item.title || (item as any).name}</Text>
+        <Text style={styles.cardName} numberOfLines={2}>{item.title}</Text>
         
         <View style={styles.cardMetaRow}>
           {item.label ? <Text style={styles.cardUnit}>{item.label}</Text> : null}
           {item.city ? (
             <View style={styles.cityBadge}>
               <Ionicons name="location" size={10} color={TEXT_MUTED} />
-              <Text style={styles.cityText}>{item.city}</Text>
+              <Text style={styles.cityText} numberOfLines={1}>{item.city}</Text>
             </View>
           ) : null}
         </View>
         
-        <View style={styles.cardRating}>
-          <Ionicons name="star" size={12} color="#F59E0B" />
-          <Text style={styles.cardRatingVal}>{(item.rating ?? 4.5).toFixed(1)}</Text>
-        </View>
       </Pressable>
 
       <View style={styles.cardBottom}>
-        <Text style={styles.cardPrice}>{item.price ? formatRupees(item.price) : "Free"}</Text>
-        {!isOutOfStock ? (
+        <Text style={styles.cardPrice}>{formatRupees(item.price ?? 0)}</Text>
+        {canPurchase ? (
           <AddToCartControl count={cartCount} onAdd={onAdd} onRemove={onRemove} />
         ) : (
           <View style={styles.disabledAddBtn}>
-            <Text style={styles.disabledAddBtnText}>N/A</Text>
+            <Text style={styles.disabledAddBtnText}>{isOutOfStock ? "Sold out" : "Unavailable"}</Text>
           </View>
         )}
       </View>
@@ -257,28 +180,21 @@ const ProductCard = memo(function ProductCard({ item, cartCount, onAdd, onRemove
 });
 
 function CartDot({ count }: { count: number }) {
-  const scale = useSharedValue(1);
-
-  useEffect(() => {
-    if (count > 0) {
-      scale.value = withSpring(1.4, { damping: 6 }, () => { scale.value = withSpring(1); });
-    }
-  }, [count]);
-
-  const anim = useAnimatedStyle(() => ({ 
-    transform: [{ scale: scale.value }],
-    opacity: count > 0 ? 1 : 0
-  }));
+  if (count === 0) return null;
 
   return (
-    <Animated.View pointerEvents="none" style={[styles.cartDot, anim]}>
+    <View pointerEvents="none" style={styles.cartDot}>
       <Text style={styles.cartDotText}>{count > 9 ? "9+" : count}</Text>
-    </Animated.View>
+    </View>
   );
 }
 
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const listWidth = Math.min(width, layout.storefrontWidth) - 32;
+  const columns = listWidth >= 900 ? 4 : listWidth >= 620 ? 3 : 2;
+  const cardWidth = (listWidth - GRID_GAP * (columns - 1)) / columns;
   const [currentState, setCurrentState] = useState(stateStore.current);
   const [stateHydrated, setStateHydrated] = useState(stateStore.isHydrated);
 
@@ -289,6 +205,8 @@ export default function HomeScreen() {
   const { banners, categories, products, loadFailed } =
     catalog?.stateName === currentState ? catalog : EMPTY_CATALOG;
   const retryProducts = useRef<(() => void) | null>(null);
+  const bannerScroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const [bannerPage, setBannerPage] = useState(0);
 
   const [selectedCat, setSelectedCat] = useState("all");
   const [search, setSearch]           = useState("");
@@ -302,6 +220,7 @@ export default function HomeScreen() {
     const syncState = (nextState: string | null) => {
       setCurrentState(nextState);
       setStateHydrated(stateStore.isHydrated);
+      setBannerPage(0);
     };
     syncState(stateStore.current);
     return stateStore.subscribe(syncState);
@@ -318,8 +237,6 @@ export default function HomeScreen() {
     return cartStore.subscribe(sync);
   }, []);
   
-  const [bannerIdx, setBannerIdx]     = useState(0);
-  const bannerRef = useRef<FlatList>(null);
 
   useFocusEffect(
     useCallback(() => {
@@ -363,17 +280,6 @@ export default function HomeScreen() {
       };
     }, [currentState, stateHydrated]),
   );
-
-  // Auto-scroll banner
-  useEffect(() => {
-    if (banners.length <= 1) return;
-    const timer = setInterval(() => {
-      const next = (bannerIdx + 1) % banners.length;
-      setBannerIdx(next);
-      bannerRef.current?.scrollToIndex({ index: next, animated: true });
-    }, 3500);
-    return () => clearInterval(timer);
-  }, [bannerIdx, banners.length]);
 
   // Memoized: only valid categories
   const validCategories = useMemo(() => {
@@ -423,11 +329,12 @@ export default function HomeScreen() {
   const renderProduct = useCallback(({ item }: { item: FirestoreProduct }) => (
     <ProductCard
       item={item}
+      width={cardWidth}
       cartCount={quantityMap[item.id] ?? 0}
       onAdd={() => addToCart(item)}
       onRemove={() => removeFromCart(item.id)}
     />
-  ), [quantityMap, addToCart, removeFromCart]);
+  ), [cardWidth, quantityMap, addToCart, removeFromCart]);
 
   const handleLogout = async () => {
     setIsAccountModalVisible(false);
@@ -459,35 +366,24 @@ export default function HomeScreen() {
       {/* Banner carousel */}
       {search.length === 0 && selectedCat === "all" && banners.length > 0 ? (
         <View style={styles.bannerSection}>
-          <FlatList
-            ref={bannerRef}
-            data={banners}
-            keyExtractor={(b) => b.id}
-            renderItem={({ item }) => <BannerSlide item={item} />}
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            pagingEnabled
-            getItemLayout={(_, index) => ({
-              length: SW,
-              offset: SW * index,
-              index,
-            })}
-            onScrollToIndexFailed={(info) => {
-              setTimeout(() => {
-                bannerRef.current?.scrollToIndex({ index: info.index, animated: true });
-              }, 500);
-            }}
-            onMomentumScrollEnd={(e) => {
-              setBannerIdx(Math.round(e.nativeEvent.contentOffset.x / SW));
-            }}
-          />
-          {banners.length > 1 && (
-            <View style={styles.bannerDots}>
-              {banners.map((_, i) => (
-                <View key={i} style={[styles.dot, i === bannerIdx && styles.dotActive]} />
+          <View style={styles.bannerFrame}>
+            <ScrollView key={currentState} ref={bannerScroll} horizontal pagingEnabled showsHorizontalScrollIndicator={false}
+              onScroll={({ nativeEvent }) => setBannerPage(Math.round(nativeEvent.contentOffset.x / listWidth))}
+              scrollEventThrottle={32} accessibilityLabel="Storefront highlights">
+              {banners.map((item, index) => <BannerSlide key={item.id} item={item} index={index} width={listWidth} />)}
+            </ScrollView>
+          </View>
+          {banners.length > 1 ? (
+            <View style={styles.bannerPages}>
+              {banners.map((item, index) => (
+                <Pressable key={item.id} style={styles.bannerPage} accessibilityRole="button"
+                  accessibilityLabel={item.title} accessibilityState={{ selected: index === bannerPage }}
+                  onPress={() => bannerScroll.current?.scrollTo({ x: listWidth * index, animated: true })}>
+                  <View style={[styles.bannerPageMarker, index === bannerPage && styles.bannerPageActive]} />
+                </Pressable>
               ))}
             </View>
-          )}
+          ) : null}
         </View>
       ) : null}
 
@@ -499,10 +395,10 @@ export default function HomeScreen() {
             horizontal
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.categoryRail}
-            data={[{ id: "all", name: "All", icon: "grid", color: PRIMARY_COLOR }, ...validCategories]}
+            data={[{ id: "all", name: "All departments", icon: "" }, ...validCategories]}
             keyExtractor={(cat) => cat.id}
             renderItem={({ item }) => (
-              <CategoryCircle
+              <CategoryChip
                 item={item}
                 selected={selectedCat === item.id}
                 onSelectCat={onSelectCat}
@@ -515,12 +411,12 @@ export default function HomeScreen() {
       {/* Section title */}
       <View style={styles.sectionHeader}>
         <Text style={styles.sectionTitle}>
-          {selectedCat === "all" ? "Fresh Recommendations" : validCategories.find(c => c.id === selectedCat)?.name}
+          {selectedCat === "all" ? "Shop the catalog" : validCategories.find(c => c.id === selectedCat)?.name ?? "Shop the catalog"}
         </Text>
         {products !== null && <Text style={styles.sectionCount}>{filtered.length} items</Text>}
       </View>
     </>
-  ), [banners, bannerIdx, validCategories, selectedCat, search, products, filtered.length, onSelectCat]);
+  ), [banners, currentState, listWidth, bannerPage, validCategories, selectedCat, search, products, filtered.length, onSelectCat]);
 
   if (!stateHydrated || !currentState) {
     return (
@@ -532,18 +428,20 @@ export default function HomeScreen() {
 
   return (
     <View style={styles.screen}>
-      <StatusBar barStyle="dark-content" />
+      <StatusBar barStyle="light-content" />
 
-      <View style={styles.appBar}>
+      <View style={[styles.appBar, { paddingTop: insets.top + 10 }]}><View style={styles.appBarInner}>
         <View style={styles.appBarTop}>
-          <View>
-            <Pressable onPress={handleChangeState} style={styles.stateSelector}>
-              <Text style={styles.stateSelectorText}>{currentState || "Select Location"}</Text>
+          <View style={styles.brandBlock}>
+            <Wordmark light />
+            <Pressable accessibilityRole="button" onPress={handleChangeState} style={styles.stateSelector}>
+              <Ionicons name="location-outline" size={15} color={colors.accent} />
+              <Text style={styles.stateSelectorText} numberOfLines={1}>{currentState}</Text>
               <Ionicons name="chevron-down" size={16} color="#fff" />
             </Pressable>
           </View>
           <View style={styles.appBarRight}>
-            <Pressable 
+            <Pressable accessibilityRole="button" accessibilityLabel="Open cart"
               style={[styles.iconBtn, { flexDirection: 'row' }]} 
               onPress={() => router.push(ROUTES.cart)}
               hitSlop={{ top: 15, bottom: 15, left: 15, right: 15 }}
@@ -551,7 +449,7 @@ export default function HomeScreen() {
               <Ionicons name="cart-outline" size={24} color="#fff" pointerEvents="none" />
               <CartDot count={totalItems} />
             </Pressable>
-            <Pressable style={styles.iconBtn} onPress={handleAccountPress} accessibilityRole="button" accessibilityLabel="Open account options">
+            <Pressable accessibilityRole="button" accessibilityLabel="Open account menu" style={styles.iconBtn} onPress={handleAccountPress}>
               <Ionicons name="person-circle-outline" size={26} color="#fff" />
             </Pressable>
           </View>
@@ -573,17 +471,15 @@ export default function HomeScreen() {
             </Pressable>
           ) : null}
         </View>
-      </View>
-
-      <View style={styles.promoBanner}>
-        <Text style={styles.promoBannerText}>🚚 Free Delivery on Orders Above ₹200</Text>
-      </View>
+      </View></View>
 
       <FlatList
         data={filtered}
         keyExtractor={keyExtractor}
         renderItem={renderProduct}
-        numColumns={2}
+        key={columns}
+        style={styles.catalogList}
+        numColumns={columns}
         columnWrapperStyle={styles.columnWrapper}
         contentContainerStyle={[
           styles.listContent,
@@ -623,7 +519,6 @@ export default function HomeScreen() {
           </View>
         }
         showsVerticalScrollIndicator={false}
-        removeClippedSubviews
         maxToRenderPerBatch={10}
         initialNumToRender={10}
         windowSize={5}
@@ -682,7 +577,7 @@ export default function HomeScreen() {
                     handleLogout();
                   }}
                 >
-                  <Text style={[styles.modalActionText, { color: '#EF4444' }]}>SIGN OUT</Text>
+                  <Text style={[styles.modalActionText, { color: colors.danger }]}>SIGN OUT</Text>
                 </Pressable>
                 <Pressable
                   style={styles.modalActionBtn}
@@ -713,23 +608,23 @@ export default function HomeScreen() {
   );
 }
 
-const CARD_W = (SW - 40) / 2; // 16 margin on sides, 8 between cards
-
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: BG_COLOR },
   centerContent: { justifyContent: "center", alignItems: "center", padding: 24 },
   loadingText: { color: TEXT_MUTED, marginTop: 16, fontSize: 15, fontWeight: "500" },
   
   // App Bar
-  appBar: { backgroundColor: PRIMARY_COLOR, paddingTop: Platform.OS === 'ios' ? 48 : StatusBar.currentHeight ? StatusBar.currentHeight + 8 : 42, paddingBottom: 14, paddingHorizontal: 16, zIndex: 10 },
-  appBarTop: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 12 },
-  stateSelector: { flexDirection: "row", alignItems: "center", gap: 4 },
-  stateSelectorText: { color: "#fff", fontSize: 19, fontWeight: "900" },
-  appBarRight: { flexDirection: "row", gap: 12, alignItems: "center" },
-  iconBtn: { width: 38, height: 38, borderRadius: 19, alignItems: "center", justifyContent: "center" },
+  appBar: { backgroundColor: colors.primaryDark, paddingBottom: 14, paddingHorizontal: 16 },
+  appBarInner: { width: "100%", maxWidth: layout.storefrontWidth - 32, alignSelf: "center" },
+  appBarTop: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 12 },
+  brandBlock: { flex: 1, gap: 6 },
+  stateSelector: { flexDirection: "row", alignItems: "center", alignSelf: "flex-start", maxWidth: "100%", gap: 5, minHeight: 32 },
+  stateSelectorText: { color: colors.canvas, fontSize: 13, fontWeight: "700", flexShrink: 1 },
+  appBarRight: { flexDirection: "row", gap: 6, alignItems: "center" },
+  iconBtn: { width: 44, height: 44, borderRadius: 14, alignItems: "center", justifyContent: "center", backgroundColor: colors.primary },
   cartDot: {
     marginLeft: -10, marginTop: -4,
-    backgroundColor: "#EF4444",
+    backgroundColor: colors.danger,
     borderRadius: 9, width: 18, height: 18,
     alignItems: "center", justifyContent: "center",
     borderWidth: 1.5, borderColor: PRIMARY_COLOR,
@@ -737,93 +632,53 @@ const styles = StyleSheet.create({
   },cartDotText: { color: "#fff", fontSize: 10, fontWeight: "800" },
 
   // Search
-  searchBar: { flexDirection: "row", alignItems: "center", backgroundColor: "#F8FAFC", borderRadius: 18, paddingHorizontal: 14, height: 46, borderWidth: 1, borderColor: "rgba(255,255,255,0.55)" },
+  searchBar: { flexDirection: "row", alignItems: "center", backgroundColor: colors.primaryTint, borderRadius: 18, paddingHorizontal: 14, height: 46, borderWidth: 1, borderColor: "rgba(255,255,255,0.55)" },
   searchIcon: { marginRight: 6 },
   searchInput: { flex: 1, color: TEXT_DARK, fontSize: 15, fontWeight: "500" },
 
-  // Promo Banner
-  promoBanner: { backgroundColor: "#F0FDF4", paddingVertical: 8, paddingHorizontal: 16, alignItems: "center", borderBottomWidth: 1, borderBottomColor: "#DCFCE7" },
-  promoBannerText: { color: "#15803D", fontSize: 13, fontWeight: "700" },
-
-  // Scroll / List
-  scroll: { flex: 1 },
-  scrollContent: { },
-  listContent: { paddingHorizontal: 8, backgroundColor: BG_COLOR },
-  columnWrapper: { gap: 8, paddingHorizontal: 8, marginBottom: 8 },
-  bannerSection: { marginTop: 12, marginBottom: 10 },
-  bannerSlide: {
-    width: SW,
-    height: 132,
-    paddingHorizontal: 28,
-    borderRadius: 0,
-    flexDirection: "row",
-    alignItems: "center",
-    overflow: "hidden",
-  },
+  catalogList: { width: "100%", maxWidth: layout.storefrontWidth, alignSelf: "center" },
+  listContent: { paddingHorizontal: 16, backgroundColor: BG_COLOR },
+  columnWrapper: { gap: GRID_GAP, marginBottom: GRID_GAP },
+  bannerSection: { marginTop: 18, marginBottom: 16 },
+  bannerFrame: { borderRadius: layout.radius, overflow: "hidden" },
+  bannerPages: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center" },
+  bannerPage: { minWidth: 32, minHeight: 32, alignItems: "center", justifyContent: "center" },
+  bannerPageMarker: { width: 9, height: 5, borderRadius: 3, backgroundColor: colors.border },
+  bannerPageActive: { width: 20, backgroundColor: colors.primary },
+  bannerSlide: { minHeight: 172, padding: 18, flexDirection: "row", alignItems: "center", gap: 10 },
   bannerContent: { flex: 1 },
-  bannerTitle: { color: "#fff", fontSize: 20, fontWeight: "900", marginBottom: 4, lineHeight: 25 },
-  bannerSub: { color: "rgba(255,255,255,0.9)", fontSize: 13, fontWeight: "500", marginBottom: 14 },
-  bannerBtn: { backgroundColor: "#fff", borderRadius: 8, paddingHorizontal: 12, paddingVertical: 6, alignSelf: "flex-start" },
-  bannerBtnText: { color: PRIMARY_COLOR, fontSize: 12, fontWeight: "800", textTransform: "uppercase" },
-  bannerEmoji: { fontSize: 70, opacity: 0.95 },
-  bannerIconFallback: { width: 76, height: 76, borderRadius: 38, backgroundColor: "rgba(255,255,255,0.16)", alignItems: "center", justifyContent: "center" },
-  bannerDots: { flexDirection: "row", justifyContent: "center", gap: 6, marginTop: 8 },
-  dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: "#D1D5DB" },
-  dotActive: { width: 18, backgroundColor: PRIMARY_COLOR },
-
-  // Categories
-  categoriesSection: { backgroundColor: "#fff", paddingTop: 14, paddingBottom: 12, marginTop: 8 },
-  categorySectionTitle: { color: TEXT_DARK, fontSize: 15, fontWeight: "900", paddingHorizontal: 16, marginBottom: 12 },
-  categoryRail: { paddingHorizontal: 16, gap: 12 },
-  categoryItem: { alignItems: "center", width: 86 },
-  categoryCircle: { width: 68, height: 68, borderRadius: 18, backgroundColor: "#F8FAFC", alignItems: "center", justifyContent: "center", marginBottom: 7, borderWidth: 1, borderColor: "#E5E7EB" },
-  categoryCircleSelected: { backgroundColor: "#DCFCE7", borderWidth: 2, borderColor: PRIMARY_COLOR },
-  categoryEmoji: { fontSize: 26, color: TEXT_DARK, fontWeight: "900" },
-  categoryLabel: { color: TEXT_MUTED, fontSize: 11, fontWeight: "800", textAlign: "center", lineHeight: 14, width: 86 },
-  categoryLabelSelected: { color: PRIMARY_COLOR, fontWeight: "800" },
-
-  // Products Header
-  sectionHeader: { flexDirection: "row", alignItems: "flex-end", justifyContent: "space-between", paddingHorizontal: 16, marginTop: 18, marginBottom: 12 },
-  sectionTitle: { color: TEXT_DARK, fontSize: 18, fontWeight: "800" },
-  sectionCount: { color: TEXT_MUTED, fontSize: 13, fontWeight: "500", paddingBottom: 2 },
-
-  // Grid (kept for reference, layout now handled by FlatList columnWrapper)
-  grid: { flexDirection: "row", flexWrap: "wrap", paddingHorizontal: 8, gap: 8 },
-  card: {
-    width: CARD_W,
-    backgroundColor: "#fff",
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: "#E5E7EB",
-    padding: 12,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 4,
-    elevation: 2,
-    marginBottom: 8,
-  },
-  badge: { position: "absolute", top: 0, left: 0, backgroundColor: "#EF4444", borderTopLeftRadius: 11, borderBottomRightRadius: 8, paddingHorizontal: 8, paddingVertical: 4, zIndex: 1 },
-  badgeText: { color: "#fff", fontSize: 9, fontWeight: "800", textTransform: "uppercase", letterSpacing: 0.5 },
-  cardEmojiContainer: { width: "100%", aspectRatio: 1.2, backgroundColor: "#F9FAFB", borderRadius: 8, alignItems: "center", justifyContent: "center", marginBottom: 10, overflow: "hidden" },
-  cardEmoji: { fontSize: 48 },
-  outOfStockOverlay: { position: "absolute", inset: 0, backgroundColor: "rgba(255,255,255,0.7)", alignItems: "center", justifyContent: "center" },
-  outOfStockText: { backgroundColor: "#EF4444", color: "#fff", fontSize: 9, fontWeight: "900", paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4 },
-  cardOutOfStock: { opacity: 0.7 },
+  bannerTitle: { fontFamily: type.display, fontSize: 29, lineHeight: 34 },
+  bannerSub: { fontSize: 14, lineHeight: 20, marginTop: 7 },
+  bannerArtwork: { width: 80, height: 95, justifyContent: "center", alignItems: "center" },
+  bannerOutline: { position: "absolute", width: 49, height: 49, top: 8, right: 6, borderRadius: 10, borderWidth: 1, borderColor: colors.accentInk, transform: [{ rotate: "-16deg" }] },
+  bannerOutlineOffset: { top: 37, right: 18, borderColor: colors.subtle },
+  bannerTile: { width: 45, height: 45, borderRadius: 11, backgroundColor: colors.accent, alignItems: "center", justifyContent: "center", transform: [{ rotate: "-16deg" }] },
+  categoriesSection: { marginTop: 12 },
+  categorySectionTitle: { color: TEXT_DARK, fontFamily: type.display, fontSize: 23, marginBottom: 9 },
+  categoryRail: { gap: 8 },
+  categoryItem: { flexDirection: "row", minHeight: 48, maxWidth: 190, alignItems: "center", gap: 6, paddingHorizontal: 10, borderRadius: 12, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
+  categorySelected: { borderColor: PRIMARY_COLOR, backgroundColor: colors.primarySoft },
+  categoryIcon: { width: 34, height: 32 },
+  categoryEmoji: { fontSize: 18 },
+  categoryLabel: { flexShrink: 1, color: TEXT_MUTED, fontSize: 13, fontWeight: "700" },
+  categoryLabelSelected: { color: PRIMARY_COLOR },
+  sectionHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, marginTop: 22, marginBottom: 12 },
+  sectionTitle: { flexShrink: 1, color: TEXT_DARK, fontFamily: type.display, fontSize: 27 },
+  sectionCount: { color: TEXT_MUTED, fontSize: 13, fontWeight: "500" },
+  card: { backgroundColor: colors.surface, borderRadius: 16, borderWidth: 1, borderColor: colors.border, padding: 9 },
+  cardImage: { width: "100%", aspectRatio: 1.22, backgroundColor: colors.primaryTint, borderRadius: 10, marginBottom: 10, overflow: "hidden" },
   cardName: { color: TEXT_DARK, fontSize: 14, fontWeight: "600", lineHeight: 18, marginBottom: 4 },
-  cardMetaRow: { flexDirection: "row", alignItems: "center", gap: 6, marginBottom: 6 },
+  cardMetaRow: { flexDirection: "row", alignItems: "center", gap: 5, marginBottom: 8, flexWrap: "wrap" },
   cardUnit: { color: TEXT_MUTED, fontSize: 12 },
-  cityBadge: { flexDirection: "row", alignItems: "center", gap: 2, backgroundColor: "#F3F4F6", paddingHorizontal: 4, paddingVertical: 2, borderRadius: 4 },
-  cityText: { color: TEXT_MUTED, fontSize: 10, fontWeight: "600" },
-  cardRating: { flexDirection: "row", alignItems: "center", gap: 3, marginBottom: 12 },
-  cardRatingVal: { color: TEXT_MUTED, fontSize: 11, fontWeight: "600" },
-  cardBottom: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: "auto" },
+  cityBadge: { flexDirection: "row", alignItems: "center", gap: 2, maxWidth: "100%", backgroundColor: colors.canvas, paddingHorizontal: 4, paddingVertical: 2, borderRadius: 4 },
+  cityText: { color: TEXT_MUTED, fontSize: 10, fontWeight: "600", flexShrink: 1 },
+  cardBottom: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: "auto", gap: 5, flexWrap: "wrap" },
   cardPrice: { color: TEXT_DARK, fontSize: 15, fontWeight: "800" },
-  disabledAddBtn: { backgroundColor: "#F3F4F6", paddingHorizontal: 14, paddingVertical: 6, borderRadius: 6 },
-  disabledAddBtnText: { color: "#9CA3AF", fontSize: 12, fontWeight: "700" },
+  disabledAddBtn: { backgroundColor: colors.canvas, paddingHorizontal: 10, paddingVertical: 8, borderRadius: 6 },
+  disabledAddBtnText: { color: colors.subtle, fontSize: 12, fontWeight: "700" },
   
   // Qty Controls
-  addBtn: { backgroundColor: "#fff", borderWidth: 1, borderColor: PRIMARY_COLOR, borderRadius: 6, paddingHorizontal: 14, paddingVertical: 6 },
+  addBtn: { backgroundColor: "#fff", borderWidth: 1, borderColor: PRIMARY_COLOR, borderRadius: 6, paddingHorizontal: 10, paddingVertical: 8 },
   addBtnText: { color: PRIMARY_COLOR, fontSize: 13, fontWeight: "900", textTransform: "uppercase" },
   qtyControl: { flexDirection: "row", alignItems: "center", backgroundColor: PRIMARY_COLOR, borderRadius: 6, overflow: "hidden" },
   qtyBtn: { paddingHorizontal: 10, paddingVertical: 6 },
@@ -832,7 +687,7 @@ const styles = StyleSheet.create({
 
   // Empty/Error
   emptyState: { alignItems: "center", paddingVertical: 40, paddingHorizontal: 20 },
-  emptyEmoji: { fontSize: 56, marginBottom: 16 },
+  emptyEmoji: { color: colors.ink, fontFamily: type.display, fontSize: 25, marginBottom: 8 },
   emptyText: { color: TEXT_MUTED, fontSize: 15, textAlign: "center", fontWeight: "500" },
   retryBtn: { marginTop: 20, backgroundColor: PRIMARY_COLOR, paddingHorizontal: 24, paddingVertical: 10, borderRadius: 8 },
   retryBtnText: { color: "#fff", fontWeight: "700", fontSize: 14 },

@@ -1,10 +1,11 @@
+import { colors } from "../../brand";
 // components/admin/StatCard.tsx
 //
 // Dashboard stat card with color accent, icon, and auto-sizing value.
 
 import React from "react";
 import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 
 interface Props {
   icon:     keyof typeof Ionicons.glyphMap;
@@ -12,17 +13,18 @@ interface Props {
   value:    string | number;
   color?:   string;
   loading?: boolean;
+  detail?: string;
   onPress:  () => void;
 }
 
-export function StatCard({ icon, label, value, color = "#16A34A", loading, onPress }: Props) {
+export function StatCard({ icon, label, value, color = colors.primary, loading, detail, onPress }: Props) {
   return (
     <TouchableOpacity
       activeOpacity={0.78}
       accessibilityRole="button"
       accessibilityLabel={`${label}, ${loading ? "loading" : value}`}
       onPress={onPress}
-      style={[styles.card, { borderLeftColor: color }]}
+      style={[styles.card, { borderTopColor: color }]}
     >
       <View style={styles.iconRow}>
         <View style={[styles.iconBox, { backgroundColor: color + "18" }]}>
@@ -43,6 +45,7 @@ export function StatCard({ icon, label, value, color = "#16A34A", loading, onPre
         </Text>
       )}
       <Text style={styles.label} numberOfLines={2}>{label}</Text>
+      {detail && <Text style={styles.detail}>{detail}</Text>}
     </TouchableOpacity>
   );
 }
@@ -50,11 +53,11 @@ export function StatCard({ icon, label, value, color = "#16A34A", loading, onPre
 const styles = StyleSheet.create({
   card: {
     flex:             1,
-    minWidth:         140,
+    minWidth:         0,
     backgroundColor:  "#fff",
     borderRadius:     14,
-    padding:          16,
-    borderLeftWidth:  3,
+    padding:          12,
+    borderTopWidth:   3,
     alignItems:       "flex-start",
     shadowColor:      "#000",
     shadowOffset:     { width: 0, height: 2 },
@@ -77,17 +80,19 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   value: {
+    maxWidth: "100%",
     fontSize:    22,
     fontWeight:  "900",
     marginBottom: 4,
   },
   label: {
     fontSize:        11,
-    color:           "#6B7280",
+    color:           colors.muted,
     fontWeight:      "600",
     textTransform:   "uppercase",
     letterSpacing:   0.4,
     lineHeight:      15,
   },
+  detail: { color: colors.muted, fontSize: 11, marginTop: 4 },
 });
 

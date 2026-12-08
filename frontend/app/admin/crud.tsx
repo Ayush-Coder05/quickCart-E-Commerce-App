@@ -1,13 +1,14 @@
+import { colors } from "../../brand";
 import React, { useState } from "react";
 import { View, Text, StyleSheet, Pressable, ScrollView, StatusBar } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AdminHeader } from "../../components/admin/AdminHeader";
 import { AdminDrawer } from "../../components/admin/AdminDrawer";
 
-const PRIMARY = "#16A34A";
-const BG = "#F3F4F6";
+const PRIMARY = colors.primary;
+const BG = colors.canvas;
 
 const CRUD_ENTITIES = [
   { label: "Categories", route: "/admin/categories", icon: "list-outline", description: "Create, read, update, and delete product categories." },
@@ -44,7 +45,7 @@ export default function CrudScreen() {
                 <Text style={styles.cardTitle}>{entity.label}</Text>
                 <Text style={styles.cardDesc}>{entity.description}</Text>
               </View>
-              <Ionicons name="chevron-forward" size={20} color="#9CA3AF" />
+              <Ionicons name="chevron-forward" size={20} color={colors.subtle} />
             </Pressable>
           ))}
         </View>
@@ -66,12 +67,12 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 22,
     fontWeight: "800",
-    color: "#1F2937",
+    color: colors.ink,
     marginBottom: 4,
   },
   subtitle: {
     fontSize: 14,
-    color: "#6B7280",
+    color: colors.muted,
     marginBottom: 24,
   },
   grid: {
@@ -108,12 +109,12 @@ const styles = StyleSheet.create({
   cardTitle: {
     fontSize: 16,
     fontWeight: "700",
-    color: "#1F2937",
+    color: colors.ink,
     marginBottom: 4,
   },
   cardDesc: {
     fontSize: 12,
-    color: "#6B7280",
+    color: colors.muted,
   },
 });
 

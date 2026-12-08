@@ -44,9 +44,10 @@ export default function RootLayout() {
         }
 
         const savedState = await AsyncStorage.getItem("@quickcart_selected_state").catch(() => null);
-        if (savedState) {
+        const isEntryScreen = !section || ["splash", "login", "signup", "forgot-password", "otp-verification"].includes(section);
+        if (savedState && isEntryScreen) {
           router.replace(ROUTES.home);
-        } else {
+        } else if (!savedState && section !== "permission-flow" && section !== "state-picker") {
           router.replace(ROUTES.permissionFlow);
         }
       }

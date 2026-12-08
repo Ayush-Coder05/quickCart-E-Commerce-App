@@ -1,15 +1,16 @@
+import { colors } from "../../brand";
 import React, { useEffect, useState, useRef } from "react";
 import { View, Text, StyleSheet, FlatList, TextInput, Pressable, KeyboardAvoidingView, Platform } from "react-native";
 import { useLocalSearchParams, router } from "expo-router";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { getStoredUser } from "../../utils/api";
 
-const PRIMARY = "#16A34A";
-const BG_COLOR = "#F3F4F6";
-const TEXT_DARK = "#1F2937";
-const GRAY_LIGHT = "#E5E7EB";
+const PRIMARY = colors.primary;
+const BG_COLOR = colors.canvas;
+const TEXT_DARK = colors.ink;
+const GRAY_LIGHT = colors.border;
 
 export default function SupportChatScreen() {
   const insets = useSafeAreaInsets();
@@ -132,7 +133,7 @@ export default function SupportChatScreen() {
         <TextInput
           style={styles.input}
           placeholder="Type your message..."
-          placeholderTextColor="#9CA3AF"
+          placeholderTextColor={colors.subtle}
           value={text}
           onChangeText={setText}
           multiline
@@ -160,7 +161,7 @@ const styles = StyleSheet.create({
   iconBtn: { padding: 4 },
   headerTitleContainer: { flex: 1 },
   headerTitle: { fontSize: 18, fontWeight: "700", color: TEXT_DARK },
-  headerSubtitle: { fontSize: 12, color: "#6B7280" },
+  headerSubtitle: { fontSize: 12, color: colors.muted },
   listContent: { padding: 16, gap: 12 },
   messageBubble: {
     maxWidth: "80%",
@@ -185,7 +186,7 @@ const styles = StyleSheet.create({
   messageTextAdmin: { color: TEXT_DARK },
   messageTime: { fontSize: 10, marginTop: 4, alignSelf: "flex-end" },
   messageTimeMe: { color: "rgba(255, 255, 255, 0.7)" },
-  messageTimeAdmin: { color: "#9CA3AF" },
+  messageTimeAdmin: { color: colors.subtle },
   inputRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -200,7 +201,7 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 40,
     maxHeight: 100,
-    backgroundColor: "#F9FAFB",
+    backgroundColor: colors.primaryTint,
     borderRadius: 20,
     paddingHorizontal: 16,
     paddingVertical: 10,

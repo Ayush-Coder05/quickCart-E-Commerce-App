@@ -1,6 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import Constants from "expo-constants";
-import type { ImagePickerAsset } from "expo-image-picker";
 import { Platform } from "react-native";
 
 const TOKEN_KEY = "@quickcart_auth_token";
@@ -104,7 +103,7 @@ export async function apiRequest<T = any>(
   const token = await getAuthToken();
 
   const headers: Record<string, string> = {
-    "Content-Type": "application/json",
+    ...(options.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
     ...(options.headers as Record<string, string> || {}),
   };
 
@@ -144,47 +143,3 @@ export const api = {
     apiRequest<T>(url, { method: "PATCH", body: body ? JSON.stringify(body) : undefined }),
   delete: <T = any>(url: string) => apiRequest<T>(url, { method: "DELETE" }),
 };
-
-export async function uploadImage(asset: ImagePickerAsset): Promise<string> {
-  const { base64, file, fileName, mimeType, uri } = asset;
-  if (Platform.OS !== "web" && base64) {
-    try {
-      const res = await api.post<{ success: boolean; url: string }>("/api/upload/base64", {
-        image: base64,
-        filename: "product.jpg",
-      });
-      if (res.url?.startsWith("/uploads/")) return res.url;
-    } catch {
-      // Try the original file when the server cannot accept the encoded image.
-    }
-  }
-
-  const token = await getAuthToken();
-  const formData = new FormData();
-  const type = file?.type || mimeType;
-  const extension = type?.match(/^image\/(jpeg|png|webp|gif)$/i)?.[1] ||
-    (file?.name || fileName || uri).match(/\.(jpe?g|png|webp|gif)(?:[?#]|$)/i)?.[1] || "jpg";
-  const name = `photo.${extension.toLowerCase()}`;
-
-  if (Platform.OS === "web") {
-    const blob = file ?? await (await fetch(uri)).blob();
-    formData.append("file", blob, name);
-  } else {
-    formData.append("file", {
-      uri,
-      name,
-      type: type || `image/${extension.toLowerCase() === "jpg" ? "jpeg" : extension.toLowerCase()}`,
-    } as any);
-  }
-
-  const response = await fetch(`${API_BASE_URL}/api/upload`, {
-    method: "POST",
-    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-    body: formData,
-  });
-  const data = await response.json().catch(() => null);
-  if (!response.ok || typeof data?.url !== "string" || !data.url.startsWith("/uploads/")) {
-    throw new Error("Could not upload the photo. Try saving again.");
-  }
-  return data.url;
-}

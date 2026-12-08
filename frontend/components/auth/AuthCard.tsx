@@ -1,6 +1,7 @@
+import { colors, type } from "../../brand";
+import { Wordmark } from "../Wordmark";
 import { ReactNode } from "react";
 import {
-  Image,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -26,12 +27,8 @@ export function AuthCard({ title, subtitle, children, scrollable = false }: Auth
     <View style={[styles.inner, isWide && styles.innerWide]}>
       {/* Brand panel */}
       <View style={[styles.brandPanel, isWide && styles.brandPanelWide]}>
-        <Image
-          source={require("../../assets/images/quickcart-logo.png")}
-          style={[styles.logo, isWide && styles.logoWide]}
-          resizeMode="contain"
-        />
-        <Text style={styles.brandText}>Fresh finds, faster checkout.</Text>
+        <Wordmark size={isWide ? 58 : 44} />
+        {isWide ? <View style={styles.brandRule} /> : null}
       </View>
 
       {/* Form panel */}
@@ -73,7 +70,7 @@ export function AuthCard({ title, subtitle, children, scrollable = false }: Auth
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: "#F3F4F6",
+    backgroundColor: colors.canvas,
   },
   keyboard: {
     flex: 1,
@@ -91,10 +88,13 @@ const styles = StyleSheet.create({
     paddingVertical: 16,
   },
   inner: {
-    gap: 16,
+    gap: 24,
   },
   innerWide: {
     flexDirection: "row",
+    maxWidth: 960,
+    width: "100%",
+    alignSelf: "center",
     alignItems: "center",
     gap: 44,
     paddingHorizontal: 28,
@@ -107,23 +107,11 @@ const styles = StyleSheet.create({
     alignItems: "flex-start",
     maxWidth: 420,
   },
-  logo: {
-    width: "100%",
-    maxWidth: 220,
-    height: 90,
-    alignSelf: "center",
-  },
-  logoWide: {
-    maxWidth: 300,
-    height: 130,
-  },
-  brandText: {
-    color: "#6B7280",
-    fontSize: 13,
-    lineHeight: 20,
-    textAlign: "center",
-    fontWeight: "500",
-    marginTop: 2,
+  brandRule: {
+    width: 54,
+    height: 3,
+    marginTop: 20,
+    backgroundColor: colors.accentInk,
   },
   panel: {
     width: "100%",
@@ -131,7 +119,7 @@ const styles = StyleSheet.create({
     alignSelf: "center",
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: "#E5E7EB",
+    borderColor: colors.border,
     backgroundColor: "#FFFFFF",
     padding: 20,
     shadowColor: "#000",
@@ -144,14 +132,14 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   title: {
-    color: "#1F2937",
-    fontSize: 24,
-    fontWeight: "900",
+    color: colors.ink,
+    fontFamily: type.display,
+    fontSize: 30,
     marginBottom: 4,
     letterSpacing: -0.5,
   },
   subtitle: {
-    color: "#6B7280",
+    color: colors.muted,
     fontSize: 13,
     lineHeight: 19,
     marginBottom: 18,

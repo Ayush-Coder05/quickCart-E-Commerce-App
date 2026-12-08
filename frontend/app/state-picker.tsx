@@ -1,3 +1,4 @@
+import { colors } from "../brand";
 // ─────────────────────────────────────────────────────────────────────────────
 //  app/state-picker.tsx
 //
@@ -23,7 +24,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import { useLocalSearchParams, router, useFocusEffect } from "expo-router";
 
 import { StatusBar } from "expo-status-bar";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { INDIAN_STATES } from "../utils/indianStates";
@@ -114,7 +115,7 @@ export default function StatePickerScreen() {
       {/* ── Header ─────────────────────────────────────────────────────────── */}
       <View style={[styles.header, { paddingTop: Math.max(insets.top, 60) }]}>
         <TouchableOpacity onPress={handleBackPress} style={styles.backBtn}>
-          <Ionicons name="arrow-back" size={26} color="#1F2937" />
+          <Ionicons name="arrow-back" size={26} color={colors.ink} />
         </TouchableOpacity>
 
         {hint && (
@@ -134,24 +135,24 @@ export default function StatePickerScreen() {
           <TextInput
             style={styles.searchInput}
             placeholder="Search state..."
-            placeholderTextColor="#9CA3AF"
+            placeholderTextColor={colors.subtle}
             value={search}
             onChangeText={setSearch}
             autoCorrect={false}
           />
           {search.length > 0 && (
             <TouchableOpacity onPress={() => setSearch("")} style={styles.clearIcon}>
-              <Ionicons name="close-circle" size={18} color="#9CA3AF" />
+              <Ionicons name="close-circle" size={18} color={colors.subtle} />
             </TouchableOpacity>
           )}
         </View>
 
         {selected && (
           <View style={styles.selectedBadge}>
-            <Ionicons name="location" size={14} color="#16A34A" />
+            <Ionicons name="location" size={14} color={colors.primary} />
             <Text style={styles.selectedBadgeText}>{selected}</Text>
             <TouchableOpacity onPress={() => setSelected(null)} style={styles.selectedBadgeClose}>
-              <Ionicons name="close" size={14} color="#16A34A" />
+              <Ionicons name="close" size={14} color={colors.primary} />
             </TouchableOpacity>
           </View>
         )}
@@ -184,7 +185,7 @@ export default function StatePickerScreen() {
               <Ionicons
                 name={isSelected ? "radio-button-on" : "radio-button-off"}
                 size={22}
-                color={isSelected ? "#16A34A" : "#D1D5DB"}
+                color={isSelected ? colors.primary : colors.border}
               />
               <Text style={[styles.listItemText, isSelected && styles.listItemTextSelected]}>
                 {item}
@@ -203,12 +204,12 @@ export default function StatePickerScreen() {
           onPress={handleContinue}
         >
           <LinearGradient
-            colors={!selected ? ["#F3F4F6", "#F3F4F6"] : ["#16A34A", "#15803D"]}
+            colors={!selected ? [colors.canvas, colors.canvas] : [colors.primary, colors.primaryDark]}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 0 }}
             style={styles.btnGradient}
           >
-            <Text style={[styles.btnText, !selected && { color: "#9CA3AF" }]}>
+            <Text style={[styles.btnText, !selected && { color: colors.subtle }]}>
               Continue
             </Text>
           </LinearGradient>
@@ -221,7 +222,7 @@ export default function StatePickerScreen() {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: "#F3F4F6",
+    backgroundColor: colors.canvas,
   },
   header: {
     paddingHorizontal: 24,
@@ -253,12 +254,12 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 26,
     fontWeight: "900",
-    color: "#1F2937",
+    color: colors.ink,
     marginBottom: 6,
   },
   subtitle: {
     fontSize: 14,
-    color: "#6B7280",
+    color: colors.muted,
     lineHeight: 20,
     marginBottom: 24,
   },
@@ -268,7 +269,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#FFFFFF",
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: "#E5E7EB",
+    borderColor: colors.border,
     height: 48,
     paddingHorizontal: 12,
   },
@@ -277,7 +278,7 @@ const styles = StyleSheet.create({
   },
   searchInput: {
     flex: 1,
-    color: "#1F2937",
+    color: colors.ink,
     fontSize: 15,
     height: "100%",
   },
@@ -287,7 +288,7 @@ const styles = StyleSheet.create({
   selectedBadge: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "#DCFCE7",
+    backgroundColor: colors.primarySoft,
     alignSelf: "flex-start",
     paddingVertical: 6,
     paddingHorizontal: 10,
@@ -298,7 +299,7 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   selectedBadgeText: {
-    color: "#16A34A",
+    color: colors.primary,
     fontSize: 13,
     fontWeight: "700",
   },
@@ -307,7 +308,7 @@ const styles = StyleSheet.create({
   },
   divider: {
     height: 1,
-    backgroundColor: "#E5E7EB",
+    backgroundColor: colors.border,
   },
   listContent: {
     paddingVertical: 8,
@@ -317,7 +318,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   emptyText: {
-    color: "#6B7280",
+    color: colors.muted,
     fontSize: 14,
   },
   listItem: {
@@ -328,7 +329,7 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   listItemSelected: {
-    backgroundColor: "#F0FDF4",
+    backgroundColor: colors.primaryTint,
   },
   listItemText: {
     fontSize: 15,
@@ -336,7 +337,7 @@ const styles = StyleSheet.create({
     fontWeight: "500",
   },
   listItemTextSelected: {
-    color: "#16A34A",
+    color: colors.primary,
     fontWeight: "700",
   },
   footer: {

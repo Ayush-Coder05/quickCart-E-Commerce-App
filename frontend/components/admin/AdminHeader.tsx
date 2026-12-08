@@ -1,14 +1,14 @@
+import { colors, type } from "../../brand";
 // components/admin/AdminHeader.tsx
 //
 // Polished admin header with safe-area support and optional back button.
 
 import React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { router } from "expo-router";
 
-const PRIMARY = "#16A34A";
+const PRIMARY = colors.primaryDark;
 
 interface Props {
   title:        string;
@@ -25,7 +25,7 @@ export function AdminHeader({ title, onMenuPress, onBack, rightAction }: Props) 
   const leftBtn = onBack
     ? (
       <Pressable
-        onPress={onBack ?? (() => router.back())}
+        onPress={onBack}
         accessibilityRole="button"
         accessibilityLabel="Go back"
         style={styles.iconBtn}
@@ -37,6 +37,8 @@ export function AdminHeader({ title, onMenuPress, onBack, rightAction }: Props) 
     : (
       <Pressable
         onPress={onMenuPress}
+        accessibilityRole="button"
+        accessibilityLabel="Open admin navigation"
         style={styles.iconBtn}
         hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
       >
@@ -69,7 +71,7 @@ const styles = StyleSheet.create({
     elevation:         4,
   },
   iconBtn:   { padding: 8, borderRadius: 8, minWidth: 44, alignItems: "center", justifyContent: "center" },
-  title:     { flex: 1, color: "#fff", fontSize: 18, fontWeight: "800", textAlign: "center", letterSpacing: 0.2 },
+  title:     { flex: 1, color: "#fff", fontSize: 22, fontFamily: type.display, textAlign: "center" },
   rightSlot: { minWidth: 44, alignItems: "flex-end" },
 });
 

@@ -1,5 +1,6 @@
-import { Ionicons } from "@expo/vector-icons";
-import { Image } from "expo-image";
+import { colors, layout, type } from "../brand";
+import Ionicons from "@expo/vector-icons/Ionicons";
+import { ProductImage } from "../components/ProductImage";
 import { router } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -19,10 +20,10 @@ import { cartStore } from "../utils/cartStore";
 import { formatRupees } from "../utils/currency";
 import { stateStore } from "../utils/stateStore";
 
-const PRIMARY = "#16A34A";
-const BG = "#F3F4F6";
-const TEXT = "#1F2937";
-const MUTED = "#6B7280";
+const PRIMARY = colors.primary;
+const BG = colors.canvas;
+const TEXT = colors.ink;
+const MUTED = colors.muted;
 
 export default function SearchScreen() {
   const insets = useSafeAreaInsets();
@@ -71,7 +72,7 @@ export default function SearchScreen() {
           placeholder="Search milk, bread, snacks..."
           placeholderTextColor={MUTED}
           style={styles.input}
-          autoFocus
+          returnKeyType="search"
         />
         {query ? (
           <Pressable onPress={() => setQuery("")} hitSlop={10}>
@@ -93,7 +94,7 @@ export default function SearchScreen() {
           ItemSeparatorComponent={() => <View style={{ height: 10 }} />}
           ListEmptyComponent={
             <View style={styles.center}>
-              <Ionicons name="search-outline" size={44} color="#D1D5DB" />
+              <Ionicons name="search-outline" size={44} color={colors.border} />
               <Text style={styles.emptyTitle}>
                 {currentCatalog?.products === null ? "Couldn’t load products" : "No products found"}
               </Text>
@@ -106,25 +107,21 @@ export default function SearchScreen() {
               onPress={() => router.push({ pathname: "/product/[id]", params: { id: item.id, product: JSON.stringify(item) } })}
             >
               <View style={styles.thumb}>
-                {item.imageUrl ? (
-                  <Image
-                    key={`${item.imageUrl}-${item.updatedAt || ''}`}
-                    source={{ uri: item.updatedAt ? (item.imageUrl.includes('?') ? `${item.imageUrl}&t=${item.updatedAt}` : `${item.imageUrl}?t=${item.updatedAt}`) : item.imageUrl }}
-                    style={styles.image}
-                    contentFit="cover"
-                    cachePolicy={item.updatedAt ? "none" : "disk"}
-                  />
-                ) : (
-                  <Ionicons name="image-outline" size={26} color="#9CA3AF" />
-                )}
+                <ProductImage uri={item.imageUrl} updatedAt={item.updatedAt} category={item.categoryName} label={item.title} />
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={styles.name} numberOfLines={2}>{item.title}</Text>
-                <Text style={styles.meta}>{item.label || item.categoryId || "QuickCart item"}</Text>
+                <Text style={styles.meta}>{item.label || item.categoryName}</Text>
                 <Text style={styles.price}>{formatRupees(item.price ?? 0)}</Text>
               </View>
-              <Pressable style={styles.addBtn} onPress={() => cartStore.add(item)}>
-                <Text style={styles.addText}>ADD</Text>
+              <Pressable
+                style={[styles.addBtn, (item.availability !== "available" || item.availableStock === 0) && { opacity: 0.6 }]}
+                disabled={item.availability !== "available" || item.availableStock === 0}
+                onPress={() => cartStore.add(item)}
+              >
+                <Text style={styles.addText}>{item.availability === "out_of_stock" ? "Out of Stock" : (
+                  item.availability === "available" && item.availableStock !== 0 ? "ADD" : "Unavailable"
+                )}</Text>
               </Pressable>
             </Pressable>
           )}
@@ -139,15 +136,15 @@ export default function SearchScreen() {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: BG },
   header: { backgroundColor: "#FFFFFF", paddingHorizontal: 16, paddingTop: 14, paddingBottom: 12 },
-  title: { color: TEXT, fontSize: 24, fontWeight: "900" },
+  title: { color: TEXT, fontSize: 31, fontFamily: type.display },
   subtitle: { color: MUTED, fontSize: 13, marginTop: 3, fontWeight: "500" },
   searchBox: {
-    margin: 16,
+    margin: 16, width: "92%", maxWidth: layout.formWidth, alignSelf: "center",
     height: 50,
     borderRadius: 14,
     backgroundColor: "#FFFFFF",
     borderWidth: 1,
-    borderColor: "#E5E7EB",
+    borderColor: colors.border,
     flexDirection: "row",
     alignItems: "center",
     paddingHorizontal: 14,
@@ -158,6 +155,7 @@ const styles = StyleSheet.create({
   emptyTitle: { color: TEXT, fontSize: 16, fontWeight: "800" },
   emptyText: { color: MUTED, fontSize: 13, textAlign: "center" },
   card: {
+    width: "100%", maxWidth: layout.formWidth, alignSelf: "center",
     minHeight: 92,
     flexDirection: "row",
     alignItems: "center",
@@ -165,11 +163,10 @@ const styles = StyleSheet.create({
     backgroundColor: "#FFFFFF",
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: "#E5E7EB",
+    borderColor: colors.border,
     padding: 12,
   },
-  thumb: { width: 64, height: 64, borderRadius: 12, backgroundColor: "#F3F4F6", alignItems: "center", justifyContent: "center", overflow: "hidden" },
-  image: { width: "100%", height: "100%" },
+  thumb: { width: 64, height: 64, borderRadius: 12, backgroundColor: colors.canvas, alignItems: "center", justifyContent: "center", overflow: "hidden" },
   name: { color: TEXT, fontSize: 14, fontWeight: "800" },
   meta: { color: MUTED, fontSize: 12, marginTop: 3 },
   price: { color: PRIMARY, fontSize: 15, fontWeight: "900", marginTop: 5 },

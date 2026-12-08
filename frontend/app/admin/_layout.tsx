@@ -1,3 +1,4 @@
+import { colors } from "../../brand";
 // ─────────────────────────────────────────────────────────────────────────────
 //  app/admin/_layout.tsx
 //
@@ -47,7 +48,7 @@ export default function AdminLayout() {
   if (checking) {
     return (
       <View style={styles.loading}>
-        <ActivityIndicator size="large" color="#16A34A" />
+        <ActivityIndicator size="large" color={colors.primary} />
         <Text style={styles.loadingText}>Verifying admin access...</Text>
       </View>
     );
@@ -80,11 +81,11 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: "center",
     alignItems: "center",
-    backgroundColor: "#F3F4F6",
+    backgroundColor: colors.canvas,
     gap: 12,
   },
   loadingText: {
     fontSize: 14,
-    color: "#6B7280",
+    color: colors.muted,
   },
 });

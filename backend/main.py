@@ -4,13 +4,13 @@ from datetime import datetime, timezone
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
 from dotenv import load_dotenv
 
 load_dotenv()
 
 from config.database import db
 from routers import auth, products, categories, banners, orders, addresses, users, cities, upload
+from utils.catalog_media import CatalogMediaFiles
 
 uploads_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "uploads")
 os.makedirs(uploads_dir, exist_ok=True)
@@ -44,7 +44,7 @@ app.add_middleware(
 )
 
 # Mount Static Files for Uploads
-app.mount("/uploads", StaticFiles(directory=uploads_dir), name="uploads")
+app.mount("/uploads", CatalogMediaFiles(directory=uploads_dir), name="uploads")
 
 # Mount API Routers
 app.include_router(auth.router)

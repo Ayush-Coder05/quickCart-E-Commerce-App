@@ -1,3 +1,4 @@
+import { colors } from "../../brand";
 // ─────────────────────────────────────────────────────────────────────────────
 //  components/admin/AdminDrawer.tsx
 //
@@ -16,7 +17,7 @@ import {
   Text,
   View,
 } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { router, useFocusEffect, type Href } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { logoutUser } from "../../utils/auth";
@@ -25,7 +26,7 @@ import { ROUTES } from "../../utils/routes";
 
 const { width: SW } = Dimensions.get("window");
 const DRAWER_WIDTH  = Math.min(SW * 0.78, 300);
-const PRIMARY       = "#16A34A";
+const PRIMARY       = colors.primary;
 const PRIMARY_LIGHT = "#F3E5F5";
 
 type NavItem = {
@@ -141,7 +142,7 @@ export function AdminDrawer({ isOpen, onClose, activeRoute }: Props) {
                     <Ionicons
                       name={item.icon}
                       size={18}
-                      color={isActive ? PRIMARY : "#6B7280"}
+                      color={isActive ? PRIMARY : colors.muted}
                     />
                   </View>
                   <Text style={[styles.navLabel, isActive && styles.navLabelActive]}>
@@ -161,7 +162,7 @@ export function AdminDrawer({ isOpen, onClose, activeRoute }: Props) {
           <View style={styles.divider} />
           <Pressable onPress={handleLogout} style={styles.logoutBtn}>
             <View style={styles.logoutIconBox}>
-              <Ionicons name="log-out-outline" size={18} color="#DC2626" />
+              <Ionicons name="log-out-outline" size={18} color={colors.danger} />
             </View>
             <Text style={styles.logoutText}>Sign Out</Text>
           </Pressable>
@@ -227,7 +228,7 @@ const styles = StyleSheet.create({
     width:           34,
     height:          34,
     borderRadius:    8,
-    backgroundColor: "#F3F4F6",
+    backgroundColor: colors.canvas,
     alignItems:      "center",
     justifyContent:  "center",
     marginRight:     12,
@@ -245,7 +246,7 @@ const styles = StyleSheet.create({
   // Divider
   divider: {
     height:        1,
-    backgroundColor: "#F3F4F6",
+    backgroundColor: colors.canvas,
     marginHorizontal: 12,
     marginVertical:   8,
   },
@@ -269,6 +270,6 @@ const styles = StyleSheet.create({
     justifyContent:  "center",
     marginRight:     12,
   },
-  logoutText: { color: "#DC2626", fontSize: 14, fontWeight: "700" },
+  logoutText: { color: colors.danger, fontSize: 14, fontWeight: "700" },
 });
 

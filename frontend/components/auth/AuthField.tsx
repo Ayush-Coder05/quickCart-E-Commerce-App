@@ -1,4 +1,5 @@
-import { Ionicons } from "@expo/vector-icons";
+import { colors } from "../../brand";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { useState } from "react";
 import {
   KeyboardTypeOptions,
@@ -49,7 +50,7 @@ export function AuthField({
           editable={editable}
           onChangeText={onChangeText}
           placeholder={placeholder}
-          placeholderTextColor="#9CA3AF"
+          placeholderTextColor={colors.subtle}
           keyboardType={keyboardType}
           autoCapitalize={autoCapitalize}
           autoComplete={autoComplete}
@@ -59,7 +60,7 @@ export function AuthField({
         />
         {isPassword ? (
           <Pressable
-            accessibilityLabel={visible ? "Hide password" : "Show password"}
+            accessibilityLabel={`${visible ? "Hide" : "Show"} ${label.toLowerCase()}`}
             accessibilityRole="button"
             onPress={() => setVisible((current) => !current)}
             hitSlop={10}
@@ -68,7 +69,7 @@ export function AuthField({
             <Ionicons
               name={visible ? "eye-off-outline" : "eye-outline"}
               size={19}
-              color="#6B7280"
+              color={colors.muted}
             />
           </Pressable>
         ) : null}
@@ -94,16 +95,17 @@ const styles = StyleSheet.create({
     alignItems: "center",
     borderRadius: 8,
     borderWidth: 1,
-    borderColor: "#D1D5DB",
-    backgroundColor: "#F9FAFB",
+    borderColor: colors.border,
+    backgroundColor: colors.primaryTint,
     paddingLeft: 12,
   },
   inputRowError: {
-    borderColor: "#EF4444",
+    borderColor: colors.danger,
   },
   input: {
     flex: 1,
-    color: "#1F2937",
+    minWidth: 0,
+    color: colors.ink,
     fontSize: 14,
     paddingVertical: 10,
     paddingRight: 10,
@@ -111,11 +113,12 @@ const styles = StyleSheet.create({
   iconButton: {
     width: 40,
     height: 46,
+    flexShrink: 0,
     alignItems: "center",
     justifyContent: "center",
   },
   error: {
-    color: "#EF4444",
+    color: colors.danger,
     fontSize: 11,
     lineHeight: 15,
   },

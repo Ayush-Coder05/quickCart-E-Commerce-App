@@ -1,3 +1,4 @@
+import { colors } from "../../brand";
 // app/admin/users.tsx
 //
 // Admin Users CRUD via MongoDB FastAPI backend (/api/users)
@@ -16,7 +17,7 @@ import {
   View,
 } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { api } from "../../utils/api";
@@ -27,8 +28,8 @@ import { AdminLoadError } from "../../components/admin/AdminLoadError";
 import { AdminDrawer } from "../../components/admin/AdminDrawer";
 import { CrudModal, FieldDef } from "../../components/admin/CrudModal";
 
-const PRIMARY = "#16A34A";
-const BG      = "#F3F4F6";
+const PRIMARY = colors.primary;
+const BG      = colors.canvas;
 
 interface AppUser {
   id:        string;
@@ -141,7 +142,7 @@ export default function UsersScreen() {
         <Text style={styles.email} numberOfLines={1}>{item.email || "—"}</Text>
         {item.mobile ? <Text style={styles.mobile}>{item.mobile}</Text> : null}
       </View>
-      <View style={[styles.roleBadge, { backgroundColor: item.role === "admin" ? "#EDE7F6" : "#F3F4F6" }]}>
+      <View style={[styles.roleBadge, { backgroundColor: item.role === "admin" ? "#EDE7F6" : colors.canvas }]}>
         <Text style={[styles.roleText, { color: item.role === "admin" ? PRIMARY : "#374151" }]}>
           {item.role || "customer"}
         </Text>
@@ -150,7 +151,7 @@ export default function UsersScreen() {
         <Ionicons name="create-outline" size={18} color={PRIMARY} />
       </Pressable>
       <Pressable onPress={() => handleDelete(item)} style={styles.actionBtn} hitSlop={4}>
-        <Ionicons name="trash-outline" size={18} color="#DC2626" />
+        <Ionicons name="trash-outline" size={18} color={colors.danger} />
       </Pressable>
     </View>
   );
@@ -168,17 +169,17 @@ export default function UsersScreen() {
 
       {/* Search */}
       <View style={styles.searchBar}>
-        <Ionicons name="search-outline" size={18} color="#9CA3AF" />
+        <Ionicons name="search-outline" size={18} color={colors.subtle} />
         <TextInput
           style={styles.searchInput}
           value={search}
           onChangeText={setSearch}
           placeholder="Search by name or email..."
-          placeholderTextColor="#9CA3AF"
+          placeholderTextColor={colors.subtle}
         />
         {search ? (
           <Pressable onPress={() => setSearch("")}>
-            <Ionicons name="close-circle" size={18} color="#9CA3AF" />
+            <Ionicons name="close-circle" size={18} color={colors.subtle} />
           </Pressable>
         ) : null}
       </View>
@@ -199,7 +200,7 @@ export default function UsersScreen() {
           windowSize={10}
           ListEmptyComponent={data ? (
             <View style={styles.emptyBox}>
-              <Ionicons name="people-outline" size={40} color="#D1D5DB" />
+              <Ionicons name="people-outline" size={40} color={colors.border} />
               <Text style={styles.emptyText}>
                 {search ? "No users match your search." : "No users found."}
               </Text>
@@ -235,11 +236,11 @@ const styles = StyleSheet.create({
     flexDirection: "row", alignItems: "center", gap: 8,
     margin: 16, backgroundColor: "#fff", borderRadius: 12,
     paddingHorizontal: 14, paddingVertical: 10,
-    borderWidth: 1, borderColor: "#E5E7EB",
+    borderWidth: 1, borderColor: colors.border,
   },
-  searchInput: { flex: 1, fontSize: 14, color: "#1F2937" },
+  searchInput: { flex: 1, fontSize: 14, color: colors.ink },
   loadingBox:  { flex: 1, justifyContent: "center", alignItems: "center", gap: 12 },
-  loadingText: { color: "#6B7280", fontSize: 14 },
+  loadingText: { color: colors.muted, fontSize: 14 },
   list:        { paddingHorizontal: 16 },
   card: {
     flexDirection: "row", alignItems: "center", gap: 12,
@@ -248,14 +249,14 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.04, shadowRadius: 3, elevation: 2,
   },
   avatar:    { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" },
-  name:      { fontSize: 14, fontWeight: "700", color: "#1F2937" },
-  email:     { fontSize: 12, color: "#6B7280", marginTop: 2 },
-  mobile:    { fontSize: 12, color: "#9CA3AF", marginTop: 1 },
+  name:      { fontSize: 14, fontWeight: "700", color: colors.ink },
+  email:     { fontSize: 12, color: colors.muted, marginTop: 2 },
+  mobile:    { fontSize: 12, color: colors.subtle, marginTop: 1 },
   roleBadge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8 },
   roleText:  { fontSize: 11, fontWeight: "700", textTransform: "capitalize" },
   actionBtn: { padding: 8 },
   emptyBox:  { padding: 40, alignItems: "center", gap: 12 },
-  emptyText: { color: "#9CA3AF", fontSize: 14, textAlign: "center" },
+  emptyText: { color: colors.subtle, fontSize: 14, textAlign: "center" },
   fab: {
     position: "absolute", right: 20,
     width: 56, height: 56, borderRadius: 28,

@@ -1,3 +1,4 @@
+import { colors } from "../../brand";
 // ─────────────────────────────────────────────────────────────────────────────
 //  app/admin/orders.tsx
 //
@@ -20,7 +21,7 @@ import {
   View,
 } from "react-native";
 import { Redirect, router, useLocalSearchParams } from "expo-router";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { api } from "../../utils/api";
@@ -32,20 +33,20 @@ import { AdminDrawer } from "../../components/admin/AdminDrawer";
 import { formatRupees } from "../../utils/currency";
 import { canUpdateOrderStatus, ORDER_STATUS_FLOW, OrderStatus } from "../../utils/orderStatus";
 
-const PRIMARY = "#16A34A";
-const BG      = "#F3F4F6";
+const PRIMARY = colors.primary;
+const BG      = colors.canvas;
 
 const STATUS_COLORS: Record<string, string> = {
-  confirmed: "#16A34A",
+  confirmed: colors.primary,
   preparing: "#F59E0B",
   packed:    "#8B5CF6",
   outForDelivery: "#6366F1",
   delivered: "#10B981",
-  cancelled: "#EF4444",
+  cancelled: colors.danger,
 };
 
-const STATUS_LABELS = ["All", "confirmed", "preparing", "packed", "outForDelivery", "delivered", "cancelled"];
-const ACTIVE_STATUS_LABELS = ["All", "confirmed", "preparing", "outForDelivery"];
+type StatusFilter = "All" | OrderStatus;
+const STATUS_LABELS: StatusFilter[] = ["All", ...ORDER_STATUS_FLOW];
 
 function formatStatus(status: string) {
   if (status === "outForDelivery") return "Out For Delivery";
@@ -95,12 +96,14 @@ function OrdersManagement({ dashboard }: { dashboard?: string }) {
   const insets = useSafeAreaInsets();
   const showActive = dashboard === "active";
   const fromDashboard = showActive || dashboard === "orders";
-  const endpoint = fromDashboard ? `/api/orders/stats/${dashboard}` : "/api/orders";
   const [drawerOpen,    setDrawerOpen]    = useState(false);
   const [search,        setSearch]        = useState("");
-  const [statusFilter,  setStatusFilter]  = useState("All");
+  const [statusFilter,  setStatusFilter]  = useState<StatusFilter>("All");
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [updating,      setUpdating]      = useState(false);
+  const endpoint = showActive && statusFilter !== "All"
+    ? `/api/orders/stats/active?status=${statusFilter}`
+    : fromDashboard ? `/api/orders/stats/${dashboard}` : "/api/orders";
 
   const { data, failed, loading, refreshing, reload: fetchOrders } = useAdminQuery<{
     success: boolean; orders: any[];
@@ -131,21 +134,26 @@ function OrdersManagement({ dashboard }: { dashboard?: string }) {
     });
   }, [search, statusFilter, orders]);
 
-  const handleStatusUpdate = async (order: Order, newStatus: string) => {
-    if (!canUpdateOrderStatus(order.status as OrderStatus, newStatus as OrderStatus)) {
+  const handleStatusUpdate = async (order: Order, newStatus: OrderStatus) => {
+    if (updating || order.status === newStatus) return;
+    if (!canUpdateOrderStatus(order.status as OrderStatus, newStatus)) {
       Alert.alert("Invalid transition", "Orders can only move to the next stage or be cancelled.");
       return;
     }
-    if (order.status === newStatus) return;
-
     try {
       setUpdating(true);
-      await api.patch(`/api/orders/${order.orderId}/status`, { status: newStatus });
-      setSelectedOrder((prev) => (prev ? { ...prev, status: newStatus } : null));
+      const { order: saved } = await api.patch<{ order: { status: OrderStatus } }>(
+        `/api/orders/${encodeURIComponent(order.orderId)}/status`, { status: newStatus },
+      );
+      setSelectedOrder((prev) => (prev?.id === order.id ? { ...prev, status: saved.status } : prev));
       await fetchOrders();
-      Alert.alert("Status Updated", `Order status changed to ${formatStatus(newStatus)}`);
-    } catch (err: any) {
-      Alert.alert("Error", err.message || "Could not update order status.");
+      Alert.alert("Status Updated", `Order status changed to ${formatStatus(saved.status)}`);
+    } catch (error) {
+      if ((error as { status?: number })?.status === 409) {
+        setSelectedOrder((prev) => prev?.id === order.id ? null : prev);
+        await fetchOrders();
+      }
+      Alert.alert("Error", error instanceof Error ? error.message : "Could not update order status.");
     } finally {
       setUpdating(false);
     }
@@ -163,19 +171,20 @@ function OrdersManagement({ dashboard }: { dashboard?: string }) {
       </View>
       <View style={{ alignItems: "flex-end" }}>
         <Text style={styles.orderTotal}>{formatRupees(item.total)}</Text>
-        <View style={[styles.statusBadge, { backgroundColor: (STATUS_COLORS[item.status] ?? "#9CA3AF") + "22" }]}>
-          <Text style={[styles.statusText, { color: STATUS_COLORS[item.status] ?? "#9CA3AF" }]}>
+        <View style={[styles.statusBadge, { backgroundColor: (STATUS_COLORS[item.status] ?? colors.subtle) + "22" }]}>
+          <Text style={[styles.statusText, { color: STATUS_COLORS[item.status] ?? colors.subtle }]}>
             {formatStatus(item.status)}
           </Text>
         </View>
       </View>
-      <Ionicons name="chevron-forward" size={16} color="#D1D5DB" style={{ marginLeft: 4 }} />
+      <Ionicons name="chevron-forward" size={16} color={colors.border} style={{ marginLeft: 4 }} />
     </Pressable>
   );
 
   const title = showActive ? "Active Orders" : fromDashboard ? "Total Orders" : "Orders";
-  const emptyMessage = showActive ? "No active orders found." : "No orders found.";
-  const statuses = showActive ? ACTIVE_STATUS_LABELS : STATUS_LABELS;
+  const emptyMessage = statusFilter !== "All"
+    ? `No ${formatStatus(statusFilter).toLowerCase()} orders found.`
+    : showActive ? "No active orders found." : "No orders found.";
 
   return (
     <View style={{ flex: 1, backgroundColor: BG }}>
@@ -190,32 +199,29 @@ function OrdersManagement({ dashboard }: { dashboard?: string }) {
 
       {/* Search */}
       <View style={styles.searchBar}>
-        <Ionicons name="search-outline" size={18} color="#9CA3AF" />
+        <Ionicons name="search-outline" size={18} color={colors.subtle} />
         <TextInput
           style={styles.searchInput}
           value={search}
           onChangeText={setSearch}
           placeholder="Search by order ID or city..."
-          placeholderTextColor="#9CA3AF"
+          placeholderTextColor={colors.subtle}
         />
         {search ? (
           <Pressable onPress={() => setSearch("")}>
-            <Ionicons name="close-circle" size={18} color="#9CA3AF" />
+            <Ionicons name="close-circle" size={18} color={colors.subtle} />
           </Pressable>
         ) : null}
       </View>
 
       {/* Status filter chips */}
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        style={styles.filterRow}
-        contentContainerStyle={{ paddingHorizontal: 16, paddingVertical: 8, gap: 8 }}
-      >
-        {statuses.map((s) => (
+      <View style={styles.filterRow}>
+        {STATUS_LABELS.map((s) => (
           <Pressable
             key={s}
             onPress={() => setStatusFilter(s)}
+            accessibilityRole="button"
+            accessibilityState={{ selected: statusFilter === s }}
             style={[
               styles.filterChip,
               statusFilter === s && {
@@ -228,7 +234,7 @@ function OrdersManagement({ dashboard }: { dashboard?: string }) {
             </Text>
           </Pressable>
         ))}
-      </ScrollView>
+      </View>
 
       {loading ? (
         <View style={styles.loadingBox}>
@@ -246,7 +252,7 @@ function OrdersManagement({ dashboard }: { dashboard?: string }) {
           windowSize={10}
           ListEmptyComponent={data ? (
             <View style={styles.emptyBox}>
-              <Ionicons name="receipt-outline" size={40} color="#D1D5DB" />
+              <Ionicons name="receipt-outline" size={40} color={colors.border} />
               <Text style={styles.emptyText}>{emptyMessage}</Text>
             </View>
           ) : undefined}
@@ -283,21 +289,19 @@ function OrdersManagement({ dashboard }: { dashboard?: string }) {
             <ScrollView contentContainerStyle={styles.detailBody} showsVerticalScrollIndicator={false}>
               {/* Status update */}
               <Text style={styles.detailSection}>Update Status</Text>
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={{ gap: 8 }}
-              >
+              <View style={styles.statusActions}>
                 {ORDER_STATUS_FLOW.map((s) => {
                   const canTransit = canUpdateOrderStatus(
                     (selectedOrder?.status ?? "cancelled") as OrderStatus,
-                    s as OrderStatus,
+                    s,
                   );
                   const isActive = selectedOrder?.status === s;
                   return (
                     <Pressable
                       key={s}
-                      disabled={updating || !canTransit}
+                      disabled={updating || isActive || !canTransit}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: isActive, disabled: updating || isActive || !canTransit }}
                       onPress={() => selectedOrder && handleStatusUpdate(selectedOrder, s)}
                       style={[
                         styles.statusChip,
@@ -312,7 +316,7 @@ function OrdersManagement({ dashboard }: { dashboard?: string }) {
                     </Pressable>
                   );
                 })}
-              </ScrollView>
+              </View>
               {updating && <ActivityIndicator size="small" color={PRIMARY} style={{ marginTop: 8 }} />}
 
               {/* Delivery address */}
@@ -362,12 +366,15 @@ const styles = StyleSheet.create({
     flexDirection: "row", alignItems: "center", gap: 8,
     margin: 16, backgroundColor: "#fff", borderRadius: 12,
     paddingHorizontal: 14, paddingVertical: 10,
-    borderWidth: 1, borderColor: "#E5E7EB",
+    borderWidth: 1, borderColor: colors.border,
   },
-  searchInput: { flex: 1, fontSize: 14, color: "#1F2937" },
+  searchInput: { flex: 1, fontSize: 14, color: colors.ink },
   filterRow:   {
-    flexGrow: 0,
-    flexShrink: 0,
+    flexDirection: "row",
+    flexWrap: "wrap",
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    gap: 8,
     marginBottom: 4,
     marginTop: 4,
   },
@@ -376,7 +383,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
     paddingVertical: 10,
     borderRadius: 21,
-    backgroundColor: "#E5E7EB",
+    backgroundColor: colors.border,
     alignItems: "center",
     justifyContent: "center",
     alignSelf: "center",
@@ -384,7 +391,7 @@ const styles = StyleSheet.create({
   filterText: { fontSize: 12, fontWeight: "700", color: "#374151", textTransform: "capitalize" },
 
   loadingBox:  { flex: 1, justifyContent: "center", alignItems: "center", gap: 12 },
-  loadingText: { color: "#6B7280", fontSize: 14 },
+  loadingText: { color: colors.muted, fontSize: 14 },
   list:        { paddingHorizontal: 16 },
   card: {
     flexDirection: "row", alignItems: "center", gap: 10,
@@ -392,13 +399,13 @@ const styles = StyleSheet.create({
     shadowColor: "#000", shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.04, shadowRadius: 3, elevation: 2,
   },
-  orderId:    { fontSize: 14, fontWeight: "700", color: "#1F2937" },
-  orderMeta:  { fontSize: 12, color: "#6B7280", marginTop: 2 },
-  orderTotal: { fontSize: 14, fontWeight: "800", color: "#1F2937", marginBottom: 4 },
+  orderId:    { fontSize: 14, fontWeight: "700", color: colors.ink },
+  orderMeta:  { fontSize: 12, color: colors.muted, marginTop: 2 },
+  orderTotal: { fontSize: 14, fontWeight: "800", color: colors.ink, marginBottom: 4 },
   statusBadge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6 },
   statusText:  { fontSize: 11, fontWeight: "700" },
   emptyBox:   { padding: 40, alignItems: "center", gap: 12 },
-  emptyText:  { color: "#9CA3AF", fontSize: 14 },
+  emptyText:  { color: colors.subtle, fontSize: 14 },
 
   modalOverlay: { flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.4)" },
   detailSheet: {
@@ -415,54 +422,55 @@ const styles = StyleSheet.create({
   detailHeader: {
     flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between",
     padding: 20, paddingBottom: 14,
-    borderBottomWidth: 1, borderBottomColor: "#F3F4F6",
+    borderBottomWidth: 1, borderBottomColor: colors.canvas,
   },
-  detailTitle: { fontSize: 16, fontWeight: "800", color: "#1F2937" },
-  detailDate:  { fontSize: 12, color: "#6B7280", marginTop: 2 },
+  detailTitle: { fontSize: 16, fontWeight: "800", color: colors.ink },
+  detailDate:  { fontSize: 12, color: colors.muted, marginTop: 2 },
   closeBtn:    { padding: 4 },
   detailBody:  { padding: 20 },
 
   detailSection: {
-    fontSize: 12, fontWeight: "700", color: "#6B7280",
+    fontSize: 12, fontWeight: "700", color: colors.muted,
     textTransform: "uppercase", letterSpacing: 0.6, marginBottom: 10,
   },
-  detailMuted: { fontSize: 13, color: "#9CA3AF" },
+  detailMuted: { fontSize: 13, color: colors.subtle },
 
+  statusActions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   statusChip: {
     flexDirection: "row",
     alignItems: "center",
     paddingHorizontal: 14, paddingVertical: 8,
     borderRadius: 8, borderWidth: 1.5,
-    borderColor: "#E5E7EB", backgroundColor: "#F9FAFB",
+    borderColor: colors.border, backgroundColor: colors.primaryTint,
   },
   statusChipText:     { fontSize: 12, fontWeight: "700", color: "#374151" },
   statusChipDisabled: { opacity: 0.35 },
 
   addressCard: {
-    backgroundColor: "#F9FAFB", borderRadius: 10,
-    borderWidth: 1, borderColor: "#E5E7EB",
+    backgroundColor: colors.primaryTint, borderRadius: 10,
+    borderWidth: 1, borderColor: colors.border,
     paddingHorizontal: 14, paddingVertical: 8,
   },
   addressRow:   { flexDirection: "row", paddingVertical: 6, gap: 8 },
-  addressLabel: { fontSize: 12, fontWeight: "700", color: "#6B7280", width: 90 },
-  addressValue: { flex: 1, fontSize: 13, color: "#1F2937" },
+  addressLabel: { fontSize: 12, fontWeight: "700", color: colors.muted, width: 90 },
+  addressValue: { flex: 1, fontSize: 13, color: colors.ink },
 
   itemsCard: {
-    backgroundColor: "#F9FAFB", borderRadius: 10,
-    borderWidth: 1, borderColor: "#E5E7EB",
+    backgroundColor: colors.primaryTint, borderRadius: 10,
+    borderWidth: 1, borderColor: colors.border,
     overflow: "hidden",
   },
   itemRow:       { flexDirection: "row", alignItems: "center", paddingHorizontal: 14, paddingVertical: 10 },
-  itemRowBorder: { borderTopWidth: 1, borderTopColor: "#F3F4F6" },
-  itemName:      { flex: 1, fontSize: 13, color: "#1F2937" },
-  itemQty:       { fontSize: 13, color: "#6B7280", marginHorizontal: 8 },
-  itemPrice:     { fontSize: 13, fontWeight: "700", color: "#1F2937" },
+  itemRowBorder: { borderTopWidth: 1, borderTopColor: colors.canvas },
+  itemName:      { flex: 1, fontSize: 13, color: colors.ink },
+  itemQty:       { fontSize: 13, color: colors.muted, marginHorizontal: 8 },
+  itemPrice:     { fontSize: 13, fontWeight: "700", color: colors.ink },
   totalRow:  {
     flexDirection: "row", justifyContent: "space-between",
     paddingHorizontal: 14, paddingVertical: 12,
-    borderTopWidth: 2, borderTopColor: "#E5E7EB",
+    borderTopWidth: 2, borderTopColor: colors.border,
     backgroundColor: "#fff",
   },
   totalLabel: { fontSize: 14, fontWeight: "700", color: "#374151" },
-  totalValue: { fontSize: 16, fontWeight: "900", color: "#1F2937" },
+  totalValue: { fontSize: 16, fontWeight: "900", color: colors.ink },
 });

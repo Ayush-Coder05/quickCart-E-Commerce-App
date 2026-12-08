@@ -22,13 +22,13 @@ def send_otp_email(to_email: str, otp: str):
         msg["To"] = to_email
 
         html = f"""
-        <div style="font-family: Arial, sans-serif; max-width: 500px; margin: auto; padding: 24px; border: 1px solid #E5E7EB; border-radius: 12px; background: #FFFFFF;">
-          <h2 style="color: #16A34A; margin-bottom: 8px;">Welcome to QuickCart! 🛒</h2>
-          <p style="color: #374151; font-size: 15px;">Use the verification code below to verify your email address:</p>
+        <div style="font-family: Arial, sans-serif; max-width: 500px; margin: auto; padding: 24px; border: 1px solid #DDD7CB; border-radius: 12px; background: #F6F2EA;">
+          <h2 style="font-family: Georgia, serif; color: #172F39; margin-bottom: 8px;">QuickCart verification code</h2>
+          <p style="color: #20343C; font-size: 15px;">Enter this code in QuickCart to continue.</p>
           <div style="text-align: center; margin: 24px 0;">
-            <span style="display: inline-block; font-size: 32px; font-weight: bold; letter-spacing: 6px; color: #111827; background: #F3F4F6; padding: 12px 28px; border-radius: 8px; border: 1px dashed #16A34A;">{otp}</span>
+            <span style="display: inline-block; font-size: 32px; font-weight: bold; letter-spacing: 6px; color: #172F39; background: #DBE9EA; padding: 12px 28px; border-radius: 8px;">{otp}</span>
           </div>
-          <p style="color: #6B7280; font-size: 13px;">This code is valid for 10 minutes. If you did not request this code, you can safely ignore this email.</p>
+          <p style="color: #53646A; font-size: 13px;">This code is valid for 10 minutes. If you did not request this code, you can safely ignore this email.</p>
         </div>
         """
         msg.attach(MIMEText(html, "html"))

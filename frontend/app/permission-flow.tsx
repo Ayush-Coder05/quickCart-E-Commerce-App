@@ -1,3 +1,4 @@
+import { colors, type } from "../brand";
 // ─────────────────────────────────────────────────────────────────────────────
 //  app/permission-flow.tsx
 //
@@ -18,6 +19,7 @@ import {
   Animated,
   Linking,
   Platform,
+  ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -28,7 +30,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import { StatusBar } from "expo-status-bar";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 
 import {
   detectIndianState,
@@ -59,32 +61,30 @@ interface LocError {
 
 const NOTIFICATION_CARD = {
   icon: "notifications",
-  title: "Stay in the loop",
+  title: "Order notifications",
   description:
-    "Allow notifications to receive state-specific deals, offers, and order updates from quickCart.",
+    "Allow QuickCart to send delivery and order status updates.",
   bullets: [
-    "Exclusive deals & discounts",
-    "Real-time order updates",
-    "New arrivals in your state",
+    "Order confirmations",
+    "Delivery status updates",
   ],
   btnLabel: "Allow Notifications",
   skipLabel: "Skip for now",
-  accentColor: "#3B82F6",
+  accentColor: colors.accentInk,
 };
 
 const LOCATION_CARD = {
   icon: "location",
   title: "Detect your state",
   description:
-    "quickCart uses your location to show products, banners, and offers available in your Indian state.",
+    "Use your location to see products available in your state.",
   bullets: [
     "Auto-detect your state",
     "State-specific products",
-    "Local deals & pricing",
   ],
   btnLabel: "Allow Location",
   skipLabel: "Select state manually",
-  accentColor: "#16A34A",
+  accentColor: colors.primary,
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -168,8 +168,8 @@ export default function PermissionFlowScreen() {
   const card = step === 0 ? NOTIFICATION_CARD : LOCATION_CARD;
 
   return (
-    <View style={[styles.root, { paddingBottom: Math.max(insets.bottom, 24) }]}>
-      <StatusBar style="light" />
+    <ScrollView style={styles.screen} contentContainerStyle={[styles.root, { paddingTop: insets.top + 24, paddingBottom: Math.max(insets.bottom, 24) }]}>
+      <StatusBar style="dark" />
 
       {/* Progress dots */}
       <View style={styles.progressRow}>
@@ -233,7 +233,7 @@ export default function PermissionFlowScreen() {
         onPress={step === 0 ? handleNotification : handleLocation}
       >
         <LinearGradient
-          colors={["#16A34A", "#15803D"]}
+          colors={[colors.primary, colors.primaryDark]}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 0 }}
           style={styles.btnGradient}
@@ -271,7 +271,7 @@ export default function PermissionFlowScreen() {
             : card.skipLabel}
         </Text>
       </TouchableOpacity>
-    </View>
+    </ScrollView>
   );
 }
 
@@ -280,11 +280,14 @@ export default function PermissionFlowScreen() {
 // ─────────────────────────────────────────────────────────────────────────────
 
 const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colors.canvas },
   root: {
-    flex: 1,
-    backgroundColor: "#F3F4F6",
+    flexGrow: 1,
+    justifyContent: "center",
+    maxWidth: 620,
+    width: "100%",
+    alignSelf: "center",
     paddingHorizontal: 24,
-    paddingTop: 60,
     paddingBottom: 40,
     alignItems: "center",
   },
@@ -293,17 +296,17 @@ const styles = StyleSheet.create({
   progressRow: {
     flexDirection: "row",
     gap: 8,
-    marginBottom: 40,
+    marginBottom: 22,
   },
   dot: {
     height: 6,
     borderRadius: 3,
   },
   dotActive: {
-    backgroundColor: "#16A34A",
+    backgroundColor: colors.primary,
   },
   dotInactive: {
-    backgroundColor: "#D1D5DB",
+    backgroundColor: colors.border,
     width: 24,
   },
   dotCurrent: {
@@ -312,12 +315,11 @@ const styles = StyleSheet.create({
 
   // ── Card ──────────────────────────────────────────────────────────────────
   card: {
-    flex: 1,
     width: "100%",
     backgroundColor: "#FFFFFF",
     borderRadius: 24,
     borderWidth: 1,
-    borderColor: "#E5E7EB",
+    borderColor: colors.border,
     padding: 28,
     alignItems: "center",
     justifyContent: "center",
@@ -339,15 +341,15 @@ const styles = StyleSheet.create({
     fontSize: 44,
   },
   title: {
-    fontSize: 24,
-    fontWeight: "900",
-    color: "#1F2937",
+    fontSize: 29,
+    fontFamily: type.display,
+    color: colors.ink,
     textAlign: "center",
     marginBottom: 12,
   },
   description: {
     fontSize: 14,
-    color: "#6B7280",
+    color: colors.muted,
     textAlign: "center",
     lineHeight: 22,
     marginBottom: 24,
@@ -381,13 +383,13 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   errorText: {
-    color: "#EF4444",
+    color: colors.danger,
     fontSize: 13,
     lineHeight: 20,
     fontWeight: "600",
   },
   errorAction: {
-    color: "#DC2626",
+    color: colors.danger,
     fontSize: 13,
     fontWeight: "800",
   },
@@ -398,7 +400,7 @@ const styles = StyleSheet.create({
     marginTop: 24,
     borderRadius: 16,
     overflow: "hidden",
-    shadowColor: "#16A34A",
+    shadowColor: colors.primary,
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.2,
     shadowRadius: 8,
@@ -430,7 +432,7 @@ const styles = StyleSheet.create({
     padding: 8,
   },
   skipText: {
-    color: "#6B7280",
+    color: colors.muted,
     fontSize: 14,
     textAlign: "center",
     fontWeight: "600",

@@ -4,6 +4,7 @@
 //  Centralised order logic using MongoDB FastAPI API (/api/orders).
 // ─────────────────────────────────────────────────────────────────────────────
 
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { api } from "../utils/api";
 import { CartItem } from "../utils/cartStore";
 import { SavedAddress } from "./addressService";
@@ -25,59 +26,69 @@ export interface PlaceOrderResult {
   estimatedDelivery: Date;
 }
 
-/**
- * Place a new order using the MongoDB FastAPI API.
- */
+const checkoutKey = (uid: string) => "@quickcart_checkout_" + uid;
+
+export async function clearCheckoutAttempt(uid: string) {
+  await AsyncStorage.removeItem(checkoutKey(uid));
+}
+
 export async function placeOrder(params: PlaceOrderParams): Promise<PlaceOrderResult> {
   const { cartItems, selectedAddress, grandTotal, itemTotal, deliveryFee } = params;
-
-  let orderId = `order_${Date.now()}_${Math.floor(1000 + Math.random() * 9000)}`;
-  let estimatedDelivery = new Date(Date.now() + 45 * 60 * 1000);
-
-  try {
-    const res = await api.post<{ success: boolean; orderId: string; estimatedDelivery: string }>(
-      "/api/orders",
-      {
-        cartItems: cartItems.map((item) => ({
-          id: item.id,
-          title: item.title,
-          quantity: item.quantity,
-          price: item.price,
-          imageUrl: item.imageUrl ?? "",
-        })),
-        selectedAddress: {
-          label: selectedAddress.label,
-          recipientName: selectedAddress.recipientName,
-          phone: selectedAddress.phone,
-          houseFlat: selectedAddress.houseFlat,
-          streetArea: selectedAddress.streetArea,
-          landmark: selectedAddress.landmark,
-          city: selectedAddress.city,
-          state: selectedAddress.state,
-          postalCode: selectedAddress.postalCode,
-          notes: selectedAddress.notes,
-        },
-        grandTotal,
-        itemTotal,
-        deliveryFee,
-        freeDelivery: params.freeDelivery ?? (deliveryFee === 0),
-        paymentMethod: "Cash on Delivery",
-      }
-    );
-    if (res?.orderId) {
-      orderId = res.orderId;
-    }
-    if (res?.estimatedDelivery) {
-      estimatedDelivery = new Date(res.estimatedDelivery);
-    }
-  } catch (apiErr) {
-    console.warn("[orderService] MongoDB placeOrder API failed:", apiErr);
+  const items = cartItems.map((item) => ({
+    id: item.id,
+    title: item.title,
+    quantity: item.quantity,
+    price: item.price,
+    imageUrl: item.imageUrl ?? "",
+  })).sort((first, second) => first.id.localeCompare(second.id));
+  const signature = JSON.stringify({
+    items: items.map(({ id, quantity, price }) => [id, quantity, price]),
+    address: selectedAddress.id,
+    grandTotal,
+  });
+  const raw = await AsyncStorage.getItem(checkoutKey(params.uid));
+  let previous: { signature?: string; id?: string } | null = null;
+  if (raw) {
+    try { previous = JSON.parse(raw); } catch { /* An older value can be replaced. */ }
   }
+  const requestId = previous?.signature === signature && previous.id
+    ? previous.id : Date.now().toString(36) + "-" + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
+  await AsyncStorage.setItem(checkoutKey(params.uid), JSON.stringify({ signature, id: requestId }));
 
-  // Send local push notification
-  sendLocalOrderNotification("Order Placed Successfully! 🎉", `Your order #${orderId.slice(-6).toUpperCase()} for ₹${grandTotal} has been confirmed.`).catch(() => {});
-
-  return { orderId, estimatedDelivery };
+  const result = await api.post<{ success: boolean; orderId: string; estimatedDelivery: string }>(
+    "/api/orders",
+    {
+      checkoutRequestId: requestId,
+      cartItems: items,
+      selectedAddress: {
+        id: selectedAddress.id,
+        label: selectedAddress.label,
+        recipientName: selectedAddress.recipientName,
+        phone: selectedAddress.phone,
+        houseFlat: selectedAddress.houseFlat,
+        streetArea: selectedAddress.streetArea,
+        landmark: selectedAddress.landmark,
+        city: selectedAddress.city,
+        state: selectedAddress.state,
+        postalCode: selectedAddress.postalCode,
+        notes: selectedAddress.notes,
+      },
+      grandTotal,
+      itemTotal,
+      deliveryFee,
+      freeDelivery: params.freeDelivery ?? (deliveryFee === 0),
+      paymentMethod: "Cash on Delivery",
+    },
+  );
+  const estimatedDelivery = new Date(result.estimatedDelivery);
+  if (!result.success || !result.orderId || !Number.isFinite(estimatedDelivery.getTime())) {
+    throw new Error("QuickCart could not confirm your order. Try again to check its status.");
+  }
+  sendLocalOrderNotification(
+    "Order Placed Successfully!",
+    "Your order #" + result.orderId.slice(-6).toUpperCase() + " has been confirmed.",
+  ).catch(() => {});
+  return { orderId: result.orderId, estimatedDelivery };
 }
 
 /**

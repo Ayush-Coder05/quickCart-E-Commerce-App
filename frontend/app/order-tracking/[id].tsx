@@ -1,18 +1,19 @@
+import { colors, layout } from "../../brand";
 import React, { useEffect, useState, useCallback } from "react";
 import { View, Text, StyleSheet, ScrollView, StatusBar, Pressable, ActivityIndicator, Modal, TextInput, Alert, KeyboardAvoidingView, Platform, TouchableWithoutFeedback } from "react-native";
 import { useLocalSearchParams, router } from "expo-router";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { api } from "../../utils/api";
 import { ORDER_STATUS_FLOW, OrderStatus } from "../../utils/orderStatus";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Image } from "expo-image";
-import { normalizeProductImageUrl } from "../../services/firestoreService";
+import { ProductImage } from "../../components/ProductImage";
+import { useProductPhotos } from "../../services/productPhotos";
 
-const PRIMARY = "#16A34A";
-const TEXT_DARK = "#1F2937";
-const TEXT_MUTED = "#6B7280";
-const GRAY_LIGHT = "#E5E7EB";
-const BG_COLOR = "#F3F4F6";
+const PRIMARY = colors.primary;
+const TEXT_DARK = colors.ink;
+const TEXT_MUTED = colors.muted;
+const GRAY_LIGHT = colors.border;
+const BG_COLOR = colors.canvas;
 
 const STATUS_DETAILS: Record<OrderStatus, { title: string; desc: string }> = {
   confirmed: { title: "Order Confirmed", desc: "Your order has been confirmed." },
@@ -44,45 +45,18 @@ type OrderItem = {
   price: number;
 };
 
-function getCatalogImageUrl(image: OrderItem["productImage"]) {
-  const url = normalizeProductImageUrl(image?.url);
-  if (image?.updatedAt == null || !/^https?:\/\//i.test(url)) return url;
-
-  const [path, fragment] = url.split("#", 2);
-  const separator = path.includes("?") ? "&" : "?";
-  return `${path}${separator}t=${encodeURIComponent(image.updatedAt)}${fragment === undefined ? "" : `#${fragment}`}`;
-}
-
 function OrderItemRow({ item }: { item: OrderItem }) {
   const title = item.title?.trim() || item.name?.trim() || "Product";
-  const catalogImageUrl = getCatalogImageUrl(item.productImage);
-  const savedImageUrl = normalizeProductImageUrl(item.imageUrl?.trim() || item.image);
-  const [failedImages, setFailedImages] = useState(() => new Set<string>());
-  // Fast Refresh can retain the single URL stored by the previous version of this row.
-  const failures = failedImages instanceof Set ? failedImages : undefined;
-  const imageUrl = [catalogImageUrl, savedImageUrl].find((url) => url && !failures?.has(url));
-
+  const photos = useProductPhotos();
+  const photo = item.id ? photos.get(item.id) : undefined;
+  const catalogImage = item.productImage;
+  const savedImage = item.imageUrl?.trim() || item.image;
+  const uri = photo?.imageUrl ?? catalogImage?.url ?? savedImage;
+  const alternatives = !photo && catalogImage?.url ? [savedImage] : undefined;
   return (
     <View style={styles.itemRow}>
-      {imageUrl ? (
-        <Image
-          key={imageUrl}
-          source={{ uri: imageUrl }}
-          style={styles.itemImage}
-          contentFit="cover"
-          onError={() => {
-            setFailedImages((previous) => {
-              const next = new Set(previous instanceof Set ? previous : undefined);
-              next.add(imageUrl);
-              return next;
-            });
-          }}
-        />
-      ) : (
-        <View style={[styles.itemImage, styles.itemImagePlaceholder]}>
-          <Ionicons name="image-outline" size={20} color="#9CA3AF" />
-        </View>
-      )}
+      <ProductImage uri={uri} alternatives={alternatives} updatedAt={photo?.updatedAt ?? catalogImage?.updatedAt}
+        label={title} iconSize={20} style={styles.itemImage} />
       <View style={styles.itemDetails}>
         <Text style={styles.itemName} numberOfLines={2}>{title}</Text>
         <Text style={styles.itemQty}>{item.unit ? `${item.quantity} × ${item.unit}` : `Qty ${item.quantity}`}</Text>
@@ -259,10 +233,10 @@ export default function OrderTrackingScreen() {
           {isCancelled ? (
             <View style={styles.stepContainer}>
               <View style={styles.iconContainer}>
-                <Ionicons name="close-circle" size={24} color="#EF4444" />
+                <Ionicons name="close-circle" size={24} color={colors.danger} />
               </View>
               <View style={[styles.textContainer, { paddingBottom: 0 }]}>
-                <Text style={[styles.stepTitle, { color: "#EF4444" }]}>Order Cancelled</Text>
+                <Text style={[styles.stepTitle, { color: colors.danger }]}>Order Cancelled</Text>
                 <Text style={styles.stepDesc}>Your order has been cancelled as per your request.</Text>
                 {order.cancelledAt && (
                   <Text style={styles.stepTime}>{formatDateTime(order.cancelledAt)}</Text>
@@ -283,7 +257,7 @@ export default function OrderTrackingScreen() {
                     <Ionicons 
                       name={isCompleted ? "checkmark-circle" : "radio-button-off"} 
                       size={24} 
-                      color={isCompleted ? PRIMARY : "#9CA3AF"} 
+                      color={isCompleted ? PRIMARY : colors.subtle}
                     />
                     {!isLast && (
                       <View style={[styles.verticalLine, { backgroundColor: isCompleted ? PRIMARY : GRAY_LIGHT }]} />
@@ -322,25 +296,25 @@ export default function OrderTrackingScreen() {
               <Pressable style={styles.sheetOption} onPress={() => { setHelpVisible(false); setPhoneVisible(true); }}>
                 <Ionicons name="call-outline" size={22} color={PRIMARY} />
                 <Text style={styles.sheetOptionText}>Change Phone Number</Text>
-                <Ionicons name="chevron-forward" size={20} color="#9CA3AF" />
+                <Ionicons name="chevron-forward" size={20} color={colors.subtle} />
               </Pressable>
 
               <Pressable style={styles.sheetOption} onPress={() => { setHelpVisible(false); setAddressVisible(true); }}>
                 <Ionicons name="location-outline" size={22} color={PRIMARY} />
                 <Text style={styles.sheetOptionText}>Change Delivery Address</Text>
-                <Ionicons name="chevron-forward" size={20} color="#9CA3AF" />
+                <Ionicons name="chevron-forward" size={20} color={colors.subtle} />
               </Pressable>
 
               <Pressable style={styles.sheetOption} onPress={() => { setHelpVisible(false); setCancelVisible(true); }}>
-                <Ionicons name="close-circle-outline" size={22} color="#EF4444" />
-                <Text style={[styles.sheetOptionText, { color: "#EF4444" }]}>Cancel Order</Text>
-                <Ionicons name="chevron-forward" size={20} color="#9CA3AF" />
+                <Ionicons name="close-circle-outline" size={22} color={colors.danger} />
+                <Text style={[styles.sheetOptionText, { color: colors.danger }]}>Cancel Order</Text>
+                <Ionicons name="chevron-forward" size={20} color={colors.subtle} />
               </Pressable>
 
               <Pressable style={styles.sheetOption} onPress={navigateToChat}>
                 <Ionicons name="chatbubbles-outline" size={22} color={PRIMARY} />
                 <Text style={styles.sheetOptionText}>Chat With Us</Text>
-                <Ionicons name="chevron-forward" size={20} color="#9CA3AF" />
+                <Ionicons name="chevron-forward" size={20} color={colors.subtle} />
               </Pressable>
             </View>
           </TouchableWithoutFeedback>
@@ -374,7 +348,7 @@ export default function OrderTrackingScreen() {
                   <Pressable style={styles.dialogBtnSecondary} onPress={() => setCancelVisible(false)}>
                     <Text style={styles.dialogBtnSecondaryText}>No, Keep Order</Text>
                   </Pressable>
-                  <Pressable style={[styles.dialogBtnPrimary, { backgroundColor: "#EF4444" }]} onPress={handleCancelOrder}>
+                  <Pressable style={[styles.dialogBtnPrimary, { backgroundColor: colors.danger }]} onPress={handleCancelOrder}>
                     <Text style={styles.dialogBtnPrimaryText}>Yes, Cancel Order</Text>
                   </Pressable>
                 </View>
@@ -466,14 +440,14 @@ const styles = StyleSheet.create({
   iconBtn: { padding: 4 },
   headerTitle: { color: TEXT_DARK, fontSize: 18, fontWeight: "800" },
   helpBtn: {
-    backgroundColor: "#DCFCE7",
+    backgroundColor: colors.primarySoft,
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 16,
   },
   helpText: { color: PRIMARY, fontWeight: "bold", fontSize: 14 },
   content: { flex: 1 },
-  scrollContent: { padding: 16, paddingBottom: 40, gap: 16 },
+  scrollContent: { padding: 16, paddingBottom: 40, gap: 16, width: "100%", maxWidth: layout.formWidth, alignSelf: "center" },
   card: {
     backgroundColor: "#fff",
     borderRadius: 16,
@@ -492,7 +466,7 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     paddingVertical: 12,
     borderBottomWidth: 1,
-    borderBottomColor: "#F3F4F6",
+    borderBottomColor: colors.canvas,
   },
   infoLabel: { color: TEXT_MUTED, fontSize: 14 },
   infoValue: { color: TEXT_DARK, fontSize: 14, fontWeight: "500" },
@@ -502,18 +476,13 @@ const styles = StyleSheet.create({
     alignItems: "center",
     paddingVertical: 12,
     borderBottomWidth: 1,
-    borderBottomColor: "#F3F4F6",
+    borderBottomColor: colors.canvas,
   },
   itemImage: {
     width: 48,
     height: 48,
     borderRadius: 8,
     marginRight: 12,
-  },
-  itemImagePlaceholder: {
-    backgroundColor: GRAY_LIGHT,
-    justifyContent: "center",
-    alignItems: "center",
   },
   itemDetails: { flex: 1 },
   itemName: { fontSize: 14, fontWeight: "600", color: TEXT_DARK, marginBottom: 4 },
@@ -564,7 +533,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     paddingVertical: 16,
     borderBottomWidth: 1,
-    borderBottomColor: "#F3F4F6",
+    borderBottomColor: colors.canvas,
   },
   sheetOptionText: {
     flex: 1,
@@ -607,7 +576,7 @@ const styles = StyleSheet.create({
   },
   dialogBtnSecondary: {
     flex: 1,
-    backgroundColor: "#F3F4F6",
+    backgroundColor: colors.canvas,
     paddingVertical: 12,
     borderRadius: 12,
     alignItems: "center",
@@ -622,6 +591,6 @@ const styles = StyleSheet.create({
     fontSize: 16,
     color: TEXT_DARK,
     marginBottom: 24,
-    backgroundColor: "#F9FAFB",
+    backgroundColor: colors.primaryTint,
   },
 });

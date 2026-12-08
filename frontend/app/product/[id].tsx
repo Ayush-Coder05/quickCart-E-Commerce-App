@@ -1,467 +1,201 @@
-import React, { useMemo, useState } from "react";
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Pressable, Dimensions, Platform, Image, Share } from "react-native";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { Ionicons } from "@expo/vector-icons";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
-import Animated, { useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
+import { useEffect, useMemo, useState } from "react";
+import { ActivityIndicator, Pressable, ScrollView, Share, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { colors, layout, type } from "../../brand";
+import { ProductImage } from "../../components/ProductImage";
+import type { FirestoreProduct } from "../../services/firestoreService";
+import { useProductPhotos, useStockRevision } from "../../services/productPhotos";
+import { api } from "../../utils/api";
 import { cartStore } from "../../utils/cartStore";
 import { formatRupees } from "../../utils/currency";
-
-const { width: SW } = Dimensions.get("window");
-
-// Flipkart-style Colors
-const PRIMARY_COLOR = "#16A34A";
-const FK_YELLOW = "#FFC200";
-const FK_ORANGE = "#FB641B";
-const FK_GREEN = "#388E3C";
-const TEXT_DARK = "#212121";
-const TEXT_MUTED = "#878787";
-const BG_GRAY = "#F1F3F6";
-
-function CartDot({ count }: { count: number }) {
-  const scale = useSharedValue(1);
-
-  React.useEffect(() => {
-    if (count > 0) {
-      scale.value = withSpring(1.4, { damping: 6 }, () => { scale.value = withSpring(1); });
-    }
-  }, [count]);
-
-  const anim = useAnimatedStyle(() => ({ 
-    transform: [{ scale: scale.value }],
-    opacity: count > 0 ? 1 : 0
-  }));
-
-  return (
-    <Animated.View pointerEvents="none" style={[styles.cartBadge, anim]}>
-      <Text style={styles.cartBadgeText}>{count > 9 ? "9+" : count}</Text>
-    </Animated.View>
-  );
-}
+import { useSelectedState } from "../../utils/stateStore";
 
 export default function ItemDetailScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const params = useLocalSearchParams();
+  const { width } = useWindowDimensions();
+  const { id, product: productParam } = useLocalSearchParams<{ id: string; product?: string }>();
+  const selectedState = useSelectedState() ?? "";
+  const stockRevision = useStockRevision();
+  const photos = useProductPhotos();
+  const [snapshot, setSnapshot] = useState<{ id: string; state: string; product: FirestoreProduct | null }>();
+  const [cartItems, setCartItems] = useState(cartStore.items);
 
-  const [activeImageIndex, setActiveImageIndex] = useState(0);
-
-  // Parse product
-  const product = useMemo(() => {
+  const passedProduct = useMemo(() => {
     try {
-      if (params.product) return JSON.parse(params.product as string);
-    } catch (e) {
-      console.warn("Failed to parse product data");
+      const value = JSON.parse(productParam ?? "null") as FirestoreProduct | null;
+      return value?.id === id ? value : null;
+    } catch {
+      return null;
     }
-    return null;
-  }, [params.product]);
+  }, [id, productParam]);
 
-  // ── Real-time cart state ─────────────────────────────────────────────────
-  // We store cart items in local React state so any cartStore change
-  // immediately triggers a re-render — no page refresh needed.
-  const [cartItems, setCartItems] = React.useState(cartStore.items);
-  React.useEffect(() => {
-    // Sync initial state
-    setCartItems([...cartStore.items]);
-    // Subscribe to future changes
-    const unsubscribe = cartStore.subscribe((items) => {
-      setCartItems([...items]);
-    });
-    return unsubscribe;
+  useEffect(() => {
+    return cartStore.subscribe(setCartItems);
   }, []);
 
+  useEffect(() => {
+    if (!id) return;
+    const controller = new AbortController();
+    api.get<{ product: FirestoreProduct & { photoUpdatedAt?: string } }>(
+      `/api/products/${encodeURIComponent(id)}?stateName=${encodeURIComponent(selectedState)}`, controller.signal,
+    ).then(({ product }) => {
+      if (controller.signal.aborted) return;
+      setSnapshot({ id, state: selectedState, product: {
+        ...product, updatedAt: product.photoUpdatedAt ? new Date(product.photoUpdatedAt).getTime() : undefined,
+      } });
+    }).catch(() => {
+      if (!controller.signal.aborted) setSnapshot((previous) => previous?.id === id && previous.state === selectedState
+        ? previous : { id, state: selectedState, product: null });
+    });
+    return () => controller.abort();
+  }, [id, selectedState, stockRevision]);
+
+  const current = snapshot?.id === id && snapshot?.state === selectedState ? snapshot : undefined;
+  const product = current?.product ?? passedProduct;
+  const handleBack = () => router.canGoBack() ? router.back() : router.replace("/home");
   if (!product) {
     return (
-      <View style={[styles.center, { paddingTop: insets.top }]}>
-        <Text>Item not found.</Text>
-        <TouchableOpacity onPress={() => router.back()} style={{ marginTop: 20, padding: 10, backgroundColor: PRIMARY_COLOR }}>
-          <Text style={{ color: "#fff" }}>Go Back</Text>
-        </TouchableOpacity>
+      <View style={[styles.empty, { paddingTop: insets.top }]}>
+        {!current && id ? <ActivityIndicator color={colors.primary} /> : <Text style={styles.context}>Product unavailable.</Text>}
+        <Pressable accessibilityRole="button" accessibilityLabel="Go back" style={styles.icon} onPress={handleBack}>
+          <Ionicons name="arrow-back" size={22} color={colors.primary} />
+        </Pressable>
       </View>
     );
   }
 
-  // Simulated Flipkart Data
-  const title = product.title || product.name;
-  const price = product.price;
-  const mrp = Math.round(price * 1.45); // Fake 45% markup for MRP
-  const discountPercent = Math.round(((mrp - price) / mrp) * 100);
-  const rating = product.rating?.toFixed(1) || "4.3";
-  const ratingCount = "4,592";
-  
-  // Generate a consistent random delivery time between 10 and 55 mins based on product ID
-  const hash = product.id.split('').reduce((a: number, b: string) => a + b.charCodeAt(0), 0);
-  const deliveryMins = 10 + (hash % 45);
-  const reviewCount = "384";
-  const isOutOfStock = product.availability === "out_of_stock";
-
-  const handleScroll = (event: any) => {
-    const slideSize = event.nativeEvent.layoutMeasurement.width;
-    const index = event.nativeEvent.contentOffset.x / slideSize;
-    setActiveImageIndex(Math.round(index));
+  const price = product.price ?? 0;
+  const livePhoto = photos.get(product.id);
+  const imageUrl = livePhoto?.imageUrl ?? product.imageUrl ?? passedProduct?.imageUrl;
+  const cartProduct = { ...product, imageUrl, updatedAt: livePhoto?.updatedAt ?? product.updatedAt };
+  const quantity = cartItems.find((item) => item.id === product.id)?.quantity ?? 0;
+  const cartCount = cartItems.reduce((count, item) => count + item.quantity, 0);
+  const outOfStock = product.availability === "out_of_stock" || product.availableStock === 0;
+  const canPurchase = product.availability === "available" && !outOfStock;
+  const atLimit = typeof product.availableStock === "number" && quantity >= product.availableStock;
+  const share = () => {
+    void Share.share({ message: `${product.title} · ${formatRupees(price)} on QuickCart` }).catch(() => undefined);
   };
-
-  // Derived from reactive cartItems state — updates instantly
-  const quantityInCart = cartItems.find(i => i.id === product.id)?.quantity || 0;
-  const totalCartItems = cartItems.reduce((sum, i) => sum + i.quantity, 0);
-  const totalCartPrice = cartItems.reduce((sum, i) => sum + (i.price * i.quantity), 0);
-
-  const handleBuyNow = () => {
-    if (quantityInCart === 0) {
-      cartStore.add(product);
-    }
+  const buy = () => {
+    if (!canPurchase) return;
+    if (quantity === 0) cartStore.add(cartProduct);
     router.push("/cart");
   };
-
-  const handleShare = () => {
-    Share.share({
-      message: `${title} - ${formatRupees(price)} on quickCart`,
-    }).catch(() => undefined);
-  };
+  const widescreen = width >= 760;
 
   return (
-    <View style={styles.root}>
+    <View style={styles.screen}>
       <StatusBar style="dark" />
-      
-      {/* ── Flipkart Style Header ────────────────────────────────────────── */}
-      <View style={[styles.header, { paddingTop: Math.max(insets.top, 16) }]}>
-        <View style={styles.headerLeft}>
-          <TouchableOpacity style={styles.iconBtn} onPress={() => router.back()}>
-            <Ionicons name="arrow-back" size={24} color={TEXT_DARK} />
-          </TouchableOpacity>
-        </View>
-        <View style={styles.headerRight}>
-          <TouchableOpacity style={styles.iconBtn}>
-            <Ionicons name="search" size={24} color={TEXT_DARK} />
-          </TouchableOpacity>
-          <Pressable 
-            style={[styles.iconBtn, { flexDirection: 'row' }]} 
-            onPress={() => router.push("/cart")}
-            hitSlop={{ top: 15, bottom: 15, left: 15, right: 15 }}
-          >
-            <Ionicons name="cart" size={26} color={TEXT_DARK} pointerEvents="none" />
-            <CartDot count={totalCartItems} />
+      <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
+        <View style={styles.headerInner}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Go back" style={styles.icon} onPress={handleBack}>
+            <Ionicons name="arrow-back" size={22} color={colors.primary} />
+          </Pressable>
+          <Text style={styles.headerTitle} numberOfLines={1}>{product.categoryName || "Product details"}</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="Search" style={styles.icon} onPress={() => router.push("/search")}>
+            <Ionicons name="search-outline" size={22} color={colors.primary} />
+          </Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={`Cart, ${cartCount} items`} style={styles.icon} onPress={() => router.push("/cart")}>
+            <Ionicons name="bag-handle-outline" size={21} color={colors.primary} />
+            {cartCount > 0 && <Text style={styles.count}>{cartCount > 9 ? "9+" : cartCount}</Text>}
           </Pressable>
         </View>
       </View>
 
-      <ScrollView 
-        style={styles.scroll} 
-        contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 80 }]} // Space for bottom bar
-        showsVerticalScrollIndicator={false}
-      >
-        {/* ── Image Carousel (Different Photos Related to Item) ──────────────────────── */}
-        <View style={styles.carouselContainer}>
-          <ScrollView
-            horizontal
-            pagingEnabled
-            showsHorizontalScrollIndicator={false}
-            onScroll={handleScroll}
-            scrollEventThrottle={16}
-          >
-            {/* Fake Image 1: Main */}
-            <View style={styles.imageSlide}>
-              <Text style={styles.heroEmoji}>{product.emoji || "🛍️"}</Text>
-            </View>
-            {/* Fake Image 2: Scaled */}
-            <View style={styles.imageSlide}>
-              <Text style={[styles.heroEmoji, { transform: [{ scale: 1.2 }] }]}>{product.emoji || "🛍️"}</Text>
-            </View>
-            {/* Fake Image 3: Rotated */}
-            <View style={styles.imageSlide}>
-              <Text style={[styles.heroEmoji, { transform: [{ rotate: "15deg" }] }]}>{product.emoji || "🛍️"}</Text>
-            </View>
-          </ScrollView>
-          {product.imageUrl ? (
-            <View pointerEvents="none" style={styles.imageOverlay}>
-              <Image key={`${product.imageUrl}-${product.updatedAt || ''}`} source={{ uri: product.updatedAt ? (product.imageUrl.includes('?') ? `${product.imageUrl}&t=${product.updatedAt}` : `${product.imageUrl}?t=${product.updatedAt}`) : product.imageUrl }} style={styles.productImage} resizeMode="contain" />
-            </View>
-          ) : null}
-          
-          {/* Pagination Dots */}
-          {!product.imageUrl && <View style={styles.pagination}>
-            {[0, 1, 2].map((i) => (
-              <View key={i} style={[styles.dot, activeImageIndex === i && styles.dotActive]} />
-            ))}
-          </View>}
-          <Pressable onPress={handleShare} style={styles.shareCircle} accessibilityRole="button" accessibilityLabel="Share product">
-            <Ionicons name="share-social" size={20} color={TEXT_MUTED} />
-          </Pressable>
-        </View>
-
-        {/* ── Title & Rating ─────────────────────────────────────────────── */}
-        <View style={styles.section}>
-          <Text style={styles.title} numberOfLines={2}>{title}</Text>
-          <View style={styles.ratingRow}>
-            <View style={styles.ratingBadge}>
-              <Text style={styles.ratingText}>{rating}</Text>
-              <Ionicons name="star" size={10} color="#fff" />
-            </View>
-            <Text style={styles.ratingCountText}>{ratingCount} ratings and {reviewCount} reviews</Text>
-            <Ionicons name="chevron-forward" size={14} color={TEXT_MUTED} />
+      <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
+        <View style={[styles.sheet, widescreen && styles.sheetWide]}>
+          <View style={[styles.hero, widescreen && styles.heroWide]}>
+            <ProductImage uri={imageUrl} updatedAt={cartProduct.updatedAt} label={product.title} category={product.categoryName} iconSize={52} />
+            <Pressable accessibilityRole="button" accessibilityLabel="Share product" style={[styles.icon, styles.share]} onPress={share}>
+              <Ionicons name="share-outline" size={21} color={colors.primary} />
+            </Pressable>
           </View>
-        </View>
-
-        {/* ── Price & Offers ─────────────────────────────────────────────── */}
-        <View style={styles.section}>
-          {product.label && <Text style={styles.unitLabel}>{product.label}</Text>}
-          <View style={styles.priceRow}>
-            <Text style={styles.discountPercent}>{discountPercent}% off</Text>
-            <Text style={styles.mrp}>₹{mrp}</Text>
-          </View>
-          <View style={styles.priceMainRow}>
-            <Text style={styles.price}>₹{price}</Text>
-            <View style={styles.assuredBadge}>
-              <Ionicons name="checkmark-circle" size={12} color="#0369A1" />
-              <Text style={styles.assuredTextBold}> quickCart</Text>
-            </View>
-          </View>
-          {isOutOfStock && <Text style={styles.outOfStockText}>Currently Out of Stock</Text>}
-        </View>
-
-        <View style={styles.divider} />
-
-        {/* ── Delivery Info ──────────────────────────────────────────────── */}
-        <View style={styles.section}>
-          <View style={styles.deliveryRow}>
-            <Ionicons name="location-outline" size={20} color={TEXT_DARK} style={{ marginTop: 2 }} />
-            <View style={{ marginLeft: 12, flex: 1 }}>
-              <Text style={styles.deliveryTitle}>Delivery in {deliveryMins} mins</Text>
-              <Text style={styles.deliveryPromo}>🚚 Free delivery on orders above ₹200</Text>
-              {product.city && <Text style={styles.deliverySub}>Shipping from {product.city}</Text>}
-            </View>
-          </View>
-        </View>
-
-        <View style={styles.dividerLarge} />
-
-        {/* ── Product Highlights ─────────────────────────────────────────── */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Highlights</Text>
-          <View style={styles.highlightRow}>
-            <View style={styles.bullet} />
-            <Text style={styles.highlightText}>High quality materials</Text>
-          </View>
-          <View style={styles.highlightRow}>
-            <View style={styles.bullet} />
-            <Text style={styles.highlightText}>{product.description || "Authentic and original product guaranteed."}</Text>
-          </View>
-          <View style={styles.highlightRow}>
-            <View style={styles.bullet} />
-            <Text style={styles.highlightText}>7 Days Replacement Policy</Text>
-          </View>
-        </View>
-
-        <View style={styles.dividerLarge} />
-
-        {/* ── Fake Ratings & Reviews ─────────────────────────────────────── */}
-        <View style={styles.section}>
-          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
-            <Text style={styles.sectionTitle}>Ratings & Reviews</Text>
-            <TouchableOpacity style={styles.rateBtn}>
-              <Text style={styles.rateBtnText}>Rate Product</Text>
-            </TouchableOpacity>
-          </View>
-
-          <View style={styles.overallRatingRow}>
-            <Text style={styles.overallRatingNum}>{rating}</Text>
-            <Ionicons name="star" size={24} color={TEXT_DARK} style={{ marginLeft: 4, marginTop: 4 }} />
-          </View>
-          <Text style={styles.ratingCountTextBig}>{ratingCount} ratings and {reviewCount} reviews</Text>
-
-          {/* Review 1 */}
-          <View style={styles.reviewItem}>
-            <View style={styles.reviewHeader}>
-              <View style={[styles.ratingBadge, { backgroundColor: FK_GREEN }]}>
-                <Text style={styles.ratingText}>5</Text>
-                <Ionicons name="star" size={10} color="#fff" />
+          <View style={styles.detail}>
+            <Text style={styles.title} accessibilityRole="header">{product.title}</Text>
+            {product.label ? <Text style={styles.context}>{product.label}</Text> : null}
+            <Text style={styles.price}>{formatRupees(price)}</Text>
+            <Text style={[styles.availability, !canPurchase && styles.unavailable]}>{canPurchase ? "Available to order" : outOfStock ? "Out of stock" : "Unavailable"}</Text>
+            {product.city ? (
+              <View style={styles.location}>
+                <Ionicons name="location-outline" size={18} color={colors.primary} />
+                <Text style={[styles.context, styles.locationText]}>Ships from {product.city}</Text>
               </View>
-              <Text style={styles.reviewHeadline}>Simply awesome</Text>
-            </View>
-            <Text style={styles.reviewBody}>Very good quality for the price! Exactly as shown in the pictures. Highly recommended for everyone.</Text>
-            <View style={styles.reviewFooter}>
-              <Text style={styles.reviewerName}>Rahul Sharma • Certified Buyer</Text>
-              <View style={{ flexDirection: "row", alignItems: "center" }}>
-                <Ionicons name="thumbs-up" size={14} color={TEXT_MUTED} />
-                <Text style={styles.likesText}>124</Text>
+            ) : null}
+            {product.description ? (
+              <View style={styles.description}>
+                <Text style={styles.subtitle}>About this item</Text>
+                <Text style={styles.context}>{product.description}</Text>
               </View>
-            </View>
+            ) : null}
           </View>
-
-          {/* Review 2 */}
-          <View style={styles.reviewItem}>
-            <View style={styles.reviewHeader}>
-              <View style={[styles.ratingBadge, { backgroundColor: FK_GREEN }]}>
-                <Text style={styles.ratingText}>4</Text>
-                <Ionicons name="star" size={10} color="#fff" />
-              </View>
-              <Text style={styles.reviewHeadline}>Nice product</Text>
-            </View>
-            <Text style={styles.reviewBody}>Good product, fast delivery by quickCart. The packaging could have been slightly better but the item is flawless.</Text>
-            <View style={styles.reviewFooter}>
-              <Text style={styles.reviewerName}>Sneha Gupta • Certified Buyer</Text>
-              <View style={{ flexDirection: "row", alignItems: "center" }}>
-                <Ionicons name="thumbs-up" size={14} color={TEXT_MUTED} />
-                <Text style={styles.likesText}>89</Text>
-              </View>
-            </View>
-          </View>
-          
-          <TouchableOpacity style={styles.allReviewsBtn}>
-            <Text style={styles.allReviewsText}>All {reviewCount} reviews</Text>
-            <Ionicons name="chevron-forward" size={16} color={PRIMARY_COLOR} />
-          </TouchableOpacity>
         </View>
-
       </ScrollView>
 
-      {/* ── Flipkart Bottom Action Bar ───────────────────────────────────── */}
-      <View style={[styles.bottomBar, { paddingBottom: Math.max(insets.bottom, 16) }]}>
-        {quantityInCart > 0 ? (
-          <View style={styles.qtyControlWrap}>
-            <TouchableOpacity style={styles.qtyControlBtn} onPress={() => cartStore.remove(product.id)}>
-              <Text style={styles.qtyControlBtnText}>-</Text>
-            </TouchableOpacity>
-            <Text style={styles.qtyControlValue}>{quantityInCart}</Text>
-            <TouchableOpacity style={styles.qtyControlBtn} onPress={() => cartStore.add(product)}>
-              <Text style={styles.qtyControlBtnText}>+</Text>
-            </TouchableOpacity>
-          </View>
-        ) : (
-          <TouchableOpacity style={styles.cartBtn} onPress={() => cartStore.add(product)}>
-            <Text style={styles.cartBtnText}>Add to cart</Text>
-          </TouchableOpacity>
-        )}
-        <TouchableOpacity style={styles.buyBtn} onPress={handleBuyNow}>
-          <View style={{ flexDirection: "column", alignItems: "center" }}>
-            <Text style={styles.buyBtnText}>{quantityInCart > 0 ? "View Cart" : "Buy now"}</Text>
-            {quantityInCart > 0 && (
-              <Text style={{ color: "#fff", fontSize: 12, fontWeight: "600", marginTop: 2 }}>
-                {totalCartItems} item{totalCartItems > 1 ? "s" : ""} • {formatRupees(totalCartPrice)}
-              </Text>
-            )}
-          </View>
-        </TouchableOpacity>
+      <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 12) }]}>
+        <View style={styles.footerInner}>
+          {quantity > 0 ? (
+            <View style={styles.quantity}>
+              <Pressable accessibilityRole="button" accessibilityLabel="Remove one" style={styles.icon} onPress={() => cartStore.remove(product.id)}>
+                <Ionicons name="remove" size={21} color={colors.primary} />
+              </Pressable>
+              <Text style={styles.quantityText}>{quantity}</Text>
+              <Pressable accessibilityRole="button" accessibilityLabel="Add one" disabled={!canPurchase || atLimit}
+                style={[styles.icon, (!canPurchase || atLimit) && styles.disabled]} onPress={() => cartStore.add(cartProduct)}>
+                <Ionicons name="add" size={21} color={colors.primary} />
+              </Pressable>
+            </View>
+          ) : (
+            <Pressable accessibilityRole="button" disabled={!canPurchase} style={[styles.outline, !canPurchase && styles.disabled]} onPress={() => cartStore.add(cartProduct)}>
+              <Text style={styles.outlineText}>Add to cart</Text>
+            </Pressable>
+          )}
+          <Pressable accessibilityRole="button" disabled={!canPurchase && quantity === 0}
+            style={[styles.primary, !canPurchase && quantity === 0 && styles.disabled]} onPress={quantity > 0 ? () => router.push("/cart") : buy}>
+            <Text style={styles.primaryText}>{quantity > 0 ? "View cart" : "Buy now"}</Text>
+            <Ionicons name="arrow-forward" size={18} color={colors.surface} />
+          </Pressable>
+        </View>
       </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: "#fff" },
-  center: { flex: 1, alignItems: "center", justifyContent: "center" },
-  
-  // Header
-  header: {
-    flexDirection: "row", justifyContent: "space-between", alignItems: "center",
-    backgroundColor: "#fff",
-    paddingHorizontal: 8, paddingBottom: 10,
-    borderBottomWidth: 1, borderBottomColor: "#F0F0F0",
-    zIndex: 10,
-  },
-  headerLeft: { flexDirection: "row", alignItems: "center" },
-  headerRight: { flexDirection: "row", alignItems: "center", gap: 4 },
-  iconBtn: { padding: 10 },
-  cartBadge: {
-    marginLeft: -12, marginTop: -4,
-    backgroundColor: "#EF4444",
-    borderRadius: 9, width: 18, height: 18,
-    alignItems: "center", justifyContent: "center",
-    borderWidth: 1.5, borderColor: "#fff",
-    zIndex: 99, elevation: 10,
-  },
-  cartBadgeText: { color: "#fff", fontSize: 10, fontWeight: "bold" },
-
-  scroll: { flex: 1, backgroundColor: BG_GRAY },
-  scrollContent: { backgroundColor: "#fff" },
-  
-  // Carousel
-  carouselContainer: { width: SW, height: SW * 0.9, backgroundColor: "#fff", position: "relative", borderBottomWidth: 1, borderBottomColor: "#F0F0F0" },
-  imageSlide: { width: SW, height: SW * 0.9, alignItems: "center", justifyContent: "center" },
-  productImage: { width: "100%", height: "100%" },
-  imageOverlay: { position: "absolute", inset: 0, backgroundColor: "#fff" },
-  heroEmoji: { fontSize: 160 },
-  pagination: { position: "absolute", bottom: 12, width: "100%", flexDirection: "row", justifyContent: "center", gap: 6 },
-  dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: "#D1D5DB" },
-  dotActive: { backgroundColor: PRIMARY_COLOR, width: 16 },
-  shareCircle: { position: "absolute", top: 16, right: 16, width: 36, height: 36, borderRadius: 18, backgroundColor: "#F3F4F6", alignItems: "center", justifyContent: "center" },
-
-  // Sections
-  section: { padding: 16, backgroundColor: "#fff" },
-  divider: { height: 1, backgroundColor: "#F0F0F0" },
-  dividerLarge: { height: 8, backgroundColor: BG_GRAY },
-
-  // Title & Rating
-  title: { fontSize: 16, color: TEXT_DARK, lineHeight: 22 },
-  ratingRow: { flexDirection: "row", alignItems: "center", marginTop: 8 },
-  ratingBadge: { flexDirection: "row", alignItems: "center", backgroundColor: FK_GREEN, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4, gap: 2 },
-  ratingText: { color: "#fff", fontSize: 12, fontWeight: "bold" },
-  ratingCountText: { color: TEXT_MUTED, fontSize: 13, marginLeft: 8 },
-
-  // Price
-  unitLabel: { fontSize: 14, color: TEXT_MUTED, marginBottom: 4 },
-  priceRow: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 2 },
-  discountPercent: { color: FK_GREEN, fontSize: 14, fontWeight: "bold" },
-  mrp: { color: TEXT_MUTED, fontSize: 14, textDecorationLine: "line-through" },
-  priceMainRow: { flexDirection: "row", alignItems: "center", gap: 12 },
-  price: { fontSize: 28, fontWeight: "bold", color: TEXT_DARK },
-  assuredBadge: { flexDirection: "row", alignItems: "center", backgroundColor: "#E0F2FE", paddingHorizontal: 6, paddingVertical: 2, borderRadius: 12, borderWidth: 1, borderColor: "#BAE6FD" },
-  assuredTextBold: { color: "#0369A1", fontSize: 10, fontWeight: "bold" },
-  outOfStockText: { color: "#D32F2F", fontSize: 14, fontWeight: "bold", marginTop: 8 },
-
-  // Delivery
-  deliveryRow: { flexDirection: "row", alignItems: "flex-start" },
-  deliveryTitle: { fontSize: 14, color: TEXT_DARK, fontWeight: "500", marginBottom: 4 },
-  deliveryPromo: { fontSize: 14, color: "#16A34A", fontWeight: "600", marginBottom: 4 },
-  freeText: { color: FK_GREEN, fontWeight: "bold" },
-  strikethrough: { color: TEXT_MUTED, textDecorationLine: "line-through" },
-  deliverySub: { fontSize: 13, color: TEXT_MUTED },
-
-  // Highlights
-  sectionTitle: { fontSize: 16, fontWeight: "bold", color: TEXT_DARK, marginBottom: 12 },
-  highlightRow: { flexDirection: "row", alignItems: "flex-start", marginBottom: 8 },
-  bullet: { width: 4, height: 4, borderRadius: 2, backgroundColor: TEXT_MUTED, marginTop: 8, marginRight: 12, marginLeft: 4 },
-  highlightText: { fontSize: 14, color: TEXT_DARK, flex: 1, lineHeight: 20 },
-
-  // Reviews
-  rateBtn: { borderWidth: 1, borderColor: "#E0E0E0", paddingHorizontal: 12, paddingVertical: 6, borderRadius: 4 },
-  rateBtnText: { color: PRIMARY_COLOR, fontSize: 13, fontWeight: "bold" },
-  overallRatingRow: { flexDirection: "row", alignItems: "center" },
-  overallRatingNum: { fontSize: 32, fontWeight: "bold", color: TEXT_DARK },
-  ratingCountTextBig: { color: TEXT_MUTED, fontSize: 14, marginTop: 4, marginBottom: 16 },
-  
-  reviewItem: { borderTopWidth: 1, borderTopColor: "#F0F0F0", paddingTop: 16, paddingBottom: 16 },
-  reviewHeader: { flexDirection: "row", alignItems: "center", marginBottom: 8 },
-  reviewHeadline: { fontSize: 14, fontWeight: "bold", color: TEXT_DARK, marginLeft: 12 },
-  reviewBody: { fontSize: 14, color: TEXT_DARK, lineHeight: 20, marginBottom: 12 },
-  reviewFooter: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  reviewerName: { fontSize: 12, color: TEXT_MUTED },
-  likesText: { fontSize: 12, color: TEXT_MUTED, marginLeft: 4 },
-  
-  allReviewsBtn: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingVertical: 12, borderTopWidth: 1, borderTopColor: "#F0F0F0" },
-  allReviewsText: { fontSize: 15, fontWeight: "500", color: PRIMARY_COLOR },
-
-  // Bottom Action Bar
-  bottomBar: {
-    position: "absolute", bottom: 0, left: 0, right: 0,
-    flexDirection: "row",
-    borderTopWidth: 1, borderTopColor: "#E0E0E0",
-    backgroundColor: "#fff"
-  },
-  actionBtn: {
-    flex: 1, paddingVertical: 18,
-    alignItems: "center", justifyContent: "center",
-  },
-  actionBtnText: { fontSize: 16, fontWeight: "bold" },
-  
-  cartBtn: { flex: 1, backgroundColor: "#fff", paddingVertical: 18, alignItems: "center", justifyContent: "center" },
-  cartBtnText: { color: TEXT_DARK, fontSize: 16, fontWeight: "bold" },
-  buyBtn: { flex: 1, backgroundColor: FK_ORANGE, paddingVertical: 18, alignItems: "center", justifyContent: "center" },
-  buyBtnText: { color: "#fff", fontSize: 16, fontWeight: "bold" },
-
-  qtyControlWrap: { flex: 1, backgroundColor: "#fff", flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  qtyControlBtn: { paddingHorizontal: 24, paddingVertical: 18, backgroundColor: "#F3F4F6" },
-  qtyControlBtnText: { color: PRIMARY_COLOR, fontSize: 18, fontWeight: "900" },
-  qtyControlValue: { color: TEXT_DARK, fontSize: 18, fontWeight: "800" },
+  screen: { flex: 1, backgroundColor: colors.canvas },
+  empty: { flex: 1, gap: 16, justifyContent: "center", alignItems: "center", backgroundColor: colors.canvas },
+  header: { backgroundColor: colors.canvas, borderBottomWidth: 1, borderColor: colors.border, paddingHorizontal: 16, paddingBottom: 8 },
+  headerInner: { width: "100%", maxWidth: layout.storefrontWidth, alignSelf: "center", flexDirection: "row", alignItems: "center", gap: 8 },
+  headerTitle: { flex: 1, color: colors.ink, fontSize: 14, fontWeight: "700" },
+  icon: { minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center", borderRadius: 12, backgroundColor: colors.primaryTint },
+  count: { position: "absolute", top: 2, right: 1, backgroundColor: colors.accent, color: colors.ink, fontWeight: "800", fontSize: 10, borderRadius: 6, overflow: "hidden", paddingHorizontal: 3 },
+  scroll: { flex: 1 },
+  content: { padding: 16, paddingBottom: 28 },
+  sheet: { width: "100%", maxWidth: layout.storefrontWidth, alignSelf: "center", gap: 18 },
+  sheetWide: { flexDirection: "row", alignItems: "flex-start", gap: 26 },
+  hero: { height: 264, borderRadius: layout.radius, overflow: "hidden", backgroundColor: colors.primaryTint },
+  heroWide: { flex: 1, height: 430 },
+  share: { position: "absolute", right: 10, bottom: 10, backgroundColor: colors.surface },
+  detail: { flex: 1, backgroundColor: colors.surface, borderRadius: layout.radius, padding: 20, borderWidth: 1, borderColor: colors.border },
+  title: { fontFamily: type.display, fontSize: 32, lineHeight: 38, color: colors.ink },
+  context: { color: colors.muted, fontSize: 14, lineHeight: 21, marginTop: 5 },
+  price: { color: colors.ink, fontSize: 24, fontWeight: "800", marginTop: 20 },
+  availability: { alignSelf: "flex-start", marginTop: 10, color: colors.primary, fontSize: 13, fontWeight: "700", backgroundColor: colors.primarySoft, paddingHorizontal: 9, paddingVertical: 5, borderRadius: 6, overflow: "hidden" },
+  unavailable: { backgroundColor: colors.canvas, color: colors.danger },
+  location: { marginTop: 18, flexDirection: "row", alignItems: "center", gap: 8 },
+  locationText: { marginTop: 0, flexShrink: 1 },
+  description: { marginTop: 18, paddingTop: 16, borderTopWidth: 1, borderColor: colors.border },
+  subtitle: { fontFamily: type.display, color: colors.ink, fontSize: 21 },
+  footer: { paddingTop: 10, paddingHorizontal: 16, backgroundColor: colors.surface, borderTopWidth: 1, borderColor: colors.border },
+  footerInner: { width: "100%", maxWidth: layout.formWidth, alignSelf: "center", flexDirection: "row", alignItems: "center", gap: 10 },
+  outline: { flex: 1, minHeight: 48, alignItems: "center", justifyContent: "center", backgroundColor: colors.primaryTint, borderRadius: 12, paddingHorizontal: 7 },
+  outlineText: { color: colors.primary, fontSize: 14, fontWeight: "800", textAlign: "center" },
+  primary: { flex: 1, minHeight: 48, paddingHorizontal: 10, alignItems: "center", justifyContent: "center", flexDirection: "row", gap: 8, backgroundColor: colors.primary, borderRadius: 12 },
+  primaryText: { color: colors.surface, fontSize: 14, fontWeight: "800", flexShrink: 1 },
+  quantity: { flexDirection: "row", alignItems: "center", gap: 6 },
+  quantityText: { color: colors.ink, textAlign: "center", minWidth: 20, fontWeight: "800" },
+  disabled: { opacity: 0.5 },
 });

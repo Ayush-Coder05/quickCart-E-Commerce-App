@@ -11,6 +11,7 @@ export interface CartItem {
   imageUrl?: string;
   label?: string;
   quantity: number;
+  availableStock?: number;
   updatedAt?: number;
 }
 
@@ -62,8 +63,13 @@ class CartStore {
 
   async add(product: FirestoreProduct) {
     const existing = this._items.find(i => i.id === product.id);
+    const available = product.availableStock ?? existing?.availableStock;
+    if (product.availability !== "available" || (available !== undefined && (existing?.quantity ?? 0) >= available)) {
+      return;
+    }
     if (existing) {
       existing.quantity += 1;
+      existing.availableStock = available;
     } else {
       this._items.push({
         id: product.id,
@@ -73,6 +79,7 @@ class CartStore {
         imageUrl: product.imageUrl,
         label: product.label,
         quantity: 1,
+        availableStock: available,
         updatedAt: product.updatedAt
       });
     }
@@ -83,10 +90,12 @@ class CartStore {
    * Increase qty of an already-in-cart item by ID.
    * Used by CartItemRow so we don't need a full FirestoreProduct object.
    */
-  async increaseQty(id: string) {
+  async increaseQty(id: string, availableStock?: number) {
     const existing = this._items.find(i => i.id === id);
-    if (existing) {
+    const limit = availableStock ?? existing?.availableStock;
+    if (existing && (limit === undefined || existing.quantity < limit)) {
       existing.quantity += 1;
+      existing.availableStock = limit;
       await this.persist();
     }
   }
@@ -133,8 +142,8 @@ class CartStore {
     const newItems = this._items.filter(item => {
       const liveProduct = liveMap.get(item.id);
       
-      // If deleted from firestore, or became out of stock, remove from cart
-      if (!liveProduct || liveProduct.availability === "out_of_stock") {
+      // Keep in-stock cart items in sync with the current catalogue.
+      if (!liveProduct || liveProduct.availability !== "available") {
         changed = true;
         return false;
       }
@@ -144,11 +153,13 @@ class CartStore {
         item.price !== (liveProduct.price ?? 0) ||
         item.imageUrl !== liveProduct.imageUrl ||
         item.title !== liveProduct.title ||
+        item.availableStock !== liveProduct.availableStock ||
         item.updatedAt !== liveProduct.updatedAt
       ) {
         item.price = liveProduct.price ?? 0;
         item.imageUrl = liveProduct.imageUrl;
         item.title = liveProduct.title;
+        item.availableStock = liveProduct.availableStock;
         item.updatedAt = liveProduct.updatedAt;
         changed = true;
       }

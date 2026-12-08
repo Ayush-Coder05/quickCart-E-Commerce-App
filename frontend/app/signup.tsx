@@ -1,3 +1,4 @@
+import { colors } from "../brand";
 import { Link, router } from "expo-router";
 import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
@@ -196,24 +197,24 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   hint: {
-    backgroundColor: "#F3F4F6",
+    backgroundColor: colors.canvas,
     borderRadius: 8,
     padding: 10,
     marginBottom: 14,
   },
   hintText: {
-    color: "#6B7280",
+    color: colors.muted,
     fontSize: 12,
     lineHeight: 17,
     textAlign: "center",
   },
-  submitError: { color: "#B91C1C", marginBottom: 12, textAlign: "center" },
+  submitError: { color: colors.danger, marginBottom: 12, textAlign: "center" },
   footerText: {
-    color:     "#6B7280",
+    color:     colors.muted,
     fontSize:  14,
     lineHeight: 21,
     marginTop: 16,
     textAlign: "center",
   },
-  linkStrong: { color: "#16A34A", fontWeight: "900" },
+  linkStrong: { color: colors.primary, fontWeight: "900" },
 });

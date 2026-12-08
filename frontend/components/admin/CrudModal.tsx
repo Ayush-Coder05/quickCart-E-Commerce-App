@@ -1,3 +1,4 @@
+import { colors } from "../../brand";
 // ─────────────────────────────────────────────────────────────────────────────
 //  components/admin/CrudModal.tsx
 //
@@ -25,13 +26,12 @@ import {
   View,
 } from "react-native";
 import { Image } from "expo-image";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import * as ImagePicker from "expo-image-picker";
-import { uploadImage } from "../../utils/api";
-import { normalizeProductImageUrl } from "../../services/firestoreService";
+import { approvedMediaUrl, ProductImage } from "../ProductImage";
 
-const PRIMARY   = "#16A34A";
-const ERROR_COL = "#DC2626";
+const PRIMARY   = colors.primary;
+const ERROR_COL = colors.danger;
 
 export type FieldType = "text" | "number" | "multiline" | "boolean" | "select" | "image";
 
@@ -43,14 +43,19 @@ export interface FieldDef {
   required?:    boolean;
   options?:     { label: string; value: string }[];  // for select
   keyboardType?: "default" | "numeric" | "phone-pad" | "email-address";
+  renderAfter?: (form: Record<string, unknown>) => React.ReactNode;
 }
 
 interface Props {
   visible:  boolean;
-  title:    string;
+  title:    string | ((form: Record<string, unknown>) => string);
   fields:   FieldDef[];
   initial?: Record<string, unknown>;
   saving:   boolean;
+  submitError?: string;
+  renderSummary?: (form: Record<string, unknown>) => React.ReactNode;
+  canSave?: (form: Record<string, unknown>) => boolean;
+  saveLabel?: string;
   onSave:   (data: Record<string, unknown>) => Promise<void>;
   onCancel: () => void;
 }
@@ -82,7 +87,7 @@ function ImageFieldEditor({
   disabled: boolean;
 }) {
   const [showUrlInput, setShowUrlInput] = useState(false);
-  const displayUri = typeof value === "string" ? normalizeProductImageUrl(value) : value.uri;
+  const displayUri = typeof value === "string" ? approvedMediaUrl(value) : value.uri;
 
   const pickPhoto = async (fromCamera: boolean) => {
     try {
@@ -155,13 +160,11 @@ function ImageFieldEditor({
       >
         {displayUri ? (
           <View style={styles.imagePreviewContainer}>
-            <Image
-              key={displayUri}
-              source={{ uri: displayUri }}
-              style={styles.imagePreview}
-              contentFit="cover"
-              cachePolicy="none"
-            />
+            {typeof value === "string" ? (
+              <ProductImage uri={displayUri} />
+            ) : (
+              <Image key={displayUri} source={{ uri: displayUri }} style={styles.imagePreview} contentFit="contain" cachePolicy="none" />
+            )}
             {disabled && (
               <View style={styles.uploadingOverlay}>
                 <ActivityIndicator size="large" color="#fff" />
@@ -178,8 +181,8 @@ function ImageFieldEditor({
             <View style={styles.placeholderIconCircle}>
               <Ionicons name="camera-outline" size={30} color={PRIMARY} />
             </View>
-            <Text style={styles.placeholderTitle}>Upload Product Image</Text>
-            <Text style={styles.placeholderSub}>Tap to take a photo or select from library</Text>
+            <Text style={styles.placeholderTitle}>Add a product photo</Text>
+            <Text style={styles.placeholderSub}>Use a photo you took or have permission to publish.</Text>
           </View>
         )}
       </Pressable>
@@ -204,7 +207,7 @@ function ImageFieldEditor({
           <Text style={styles.actionBtnText}>Gallery</Text>
         </Pressable>
 
-        {displayUri ? (
+        {value ? (
           <Pressable
             onPress={() => onChange("")}
             style={[styles.actionBtn, styles.actionBtnDanger]}
@@ -222,9 +225,9 @@ function ImageFieldEditor({
         disabled={disabled}
         style={styles.urlToggleBtn}
       >
-        <Ionicons name={showUrlInput ? "chevron-up" : "link-outline"} size={13} color="#6B7280" />
+        <Ionicons name={showUrlInput ? "chevron-up" : "link-outline"} size={13} color={colors.muted} />
         <Text style={styles.urlToggleText}>
-          {showUrlInput ? "Hide image link" : "Paste image link instead"}
+          {showUrlInput ? "Hide image link" : "Add approved supplier image link"}
         </Text>
       </Pressable>
 
@@ -236,13 +239,16 @@ function ImageFieldEditor({
             onChangeText={onChange}
             editable={!disabled}
             placeholder="https://example.com/product.jpg"
-            placeholderTextColor="#9CA3AF"
+            placeholderTextColor={colors.subtle}
             autoCapitalize="none"
             autoCorrect={false}
           />
         </View>
       )}
 
+      {typeof value === "string" && value.trim() && !displayUri
+        ? <Text style={styles.placeholderSub}>This link is hidden on the storefront. Upload an authorized photo or use an approved supplier host.</Text>
+        : null}
       {error ? <Text style={styles.errorText}>{error}</Text> : null}
     </View>
   );
@@ -255,6 +261,10 @@ export function CrudModal({
   fields,
   initial,
   saving,
+  submitError,
+  renderSummary,
+  canSave,
+  saveLabel = "Save",
   onSave,
   onCancel,
 }: Props) {
@@ -264,6 +274,7 @@ export function CrudModal({
   const wasVisible = useRef(false);
   const saveInProgress = useRef(false);
   const busy = saving || submitting;
+  const saveDisabled = busy || (canSave ? !canSave(form) : false);
 
   useEffect(() => {
     const opening = visible && !wasVisible.current;
@@ -304,28 +315,11 @@ export function CrudModal({
   };
 
   const handleSave = async () => {
-    if (saveInProgress.current || saving || !validate()) return;
+    if (saveInProgress.current || saveDisabled || !validate()) return;
     saveInProgress.current = true;
     setSubmitting(true);
     try {
-      const values = { ...form };
-      for (const field of fields) {
-        if (field.type !== "image") continue;
-        const photo = form[field.key] as ImageFieldValue | undefined;
-        if (!photo || typeof photo === "string") continue;
-
-        try {
-          const url = await uploadImage(photo);
-          values[field.key] = url;
-          setForm((previous) => ({ ...previous, [field.key]: url }));
-        } catch {
-          const message = "Could not upload the photo. Try saving again.";
-          setErrors((previous) => ({ ...previous, [field.key]: message }));
-          Alert.alert("Photo upload failed", message);
-          return;
-        }
-      }
-      await onSave(values);
+      await onSave({ ...form });
     } finally {
       saveInProgress.current = false;
       setSubmitting(false);
@@ -346,13 +340,14 @@ export function CrudModal({
         <View style={styles.sheet}>
           {/* Header */}
           <View style={styles.sheetHeader}>
-            <Text style={styles.sheetTitle}>{title}</Text>
+            <Text style={styles.sheetTitle}>{typeof title === "function" ? title(form) : title}</Text>
             <Pressable onPress={handleCancel} disabled={busy} style={styles.closeBtn}>
               <Ionicons name="close" size={22} color="#374151" />
             </Pressable>
           </View>
 
           <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+            {renderSummary?.(form)}
             {fields.map((f) => (
               <View key={f.key} style={styles.fieldGroup}>
                 {f.type === "image" ? (
@@ -375,7 +370,7 @@ export function CrudModal({
                         value={Boolean(form[f.key])}
                         disabled={busy}
                         onValueChange={(v) => set(f.key, v)}
-                        trackColor={{ false: "#D1D5DB", true: PRIMARY }}
+                        trackColor={{ false: colors.border, true: PRIMARY }}
                         thumbColor="#fff"
                       />
                     </View>
@@ -409,6 +404,7 @@ export function CrudModal({
                       {f.label}{f.required ? " *" : ""}
                     </Text>
                     <TextInput
+                      accessibilityLabel={f.label}
                       style={[
                         styles.input,
                         f.type === "multiline" && styles.inputMulti,
@@ -418,7 +414,7 @@ export function CrudModal({
                       onChangeText={(v) => set(f.key, v)}
                       editable={!busy}
                       placeholder={f.placeholder}
-                      placeholderTextColor="#9CA3AF"
+                      placeholderTextColor={colors.subtle}
                       keyboardType={f.keyboardType ?? (f.type === "number" ? "numeric" : "default")}
                       multiline={f.type === "multiline"}
                       numberOfLines={f.type === "multiline" ? 4 : 1}
@@ -430,19 +426,26 @@ export function CrudModal({
                 {f.type !== "image" && errors[f.key] ? (
                   <Text style={styles.errorText}>{errors[f.key]}</Text>
                 ) : null}
+                {f.renderAfter?.(form)}
               </View>
             ))}
           </ScrollView>
 
           {/* Footer */}
+          {submitError ? (
+            <Text accessibilityRole="alert" style={[styles.errorText, { marginHorizontal: 16, marginTop: 8 }]}>
+              {submitError}
+            </Text>
+          ) : null}
           <View style={styles.footer}>
             <Pressable onPress={handleCancel} disabled={busy} style={styles.cancelBtn}>
               <Text style={styles.cancelText}>Cancel</Text>
             </Pressable>
-            <Pressable onPress={handleSave} disabled={busy} style={[styles.saveBtn, busy && { opacity: 0.6 }]}>
+            <Pressable accessibilityRole="button" onPress={handleSave} disabled={saveDisabled}
+              style={[styles.saveBtn, saveDisabled && { opacity: 0.6 }]}>
               {busy
                 ? <ActivityIndicator size="small" color="#fff" />
-                : <Text style={styles.saveText}>Save</Text>}
+                : <Text style={styles.saveText}>{saveLabel}</Text>}
             </Pressable>
           </View>
         </View>
@@ -461,19 +464,19 @@ const styles = StyleSheet.create({
   },
   sheetHeader: {
     flexDirection: "row", alignItems: "center", justifyContent: "space-between",
-    padding: 20, borderBottomWidth: 1, borderBottomColor: "#F3F4F6",
+    padding: 20, borderBottomWidth: 1, borderBottomColor: colors.canvas,
   },
-  sheetTitle:    { fontSize: 17, fontWeight: "800", color: "#1F2937" },
+  sheetTitle:    { fontSize: 17, fontWeight: "800", color: colors.ink },
   closeBtn:      { padding: 4 },
   body:          { padding: 20, gap: 0 },
 
   fieldGroup:    { marginBottom: 16 },
   fieldLabel:    { fontSize: 13, fontWeight: "600", color: "#374151", marginBottom: 6 },
   input: {
-    backgroundColor: "#F9FAFB", borderRadius: 10,
-    borderWidth: 1, borderColor: "#D1D5DB",
+    backgroundColor: colors.primaryTint, borderRadius: 10,
+    borderWidth: 1, borderColor: colors.border,
     paddingHorizontal: 14, paddingVertical: 12,
-    fontSize: 15, color: "#1F2937",
+    fontSize: 15, color: colors.ink,
   },
   inputMulti:  { height: 100, paddingTop: 12 },
   inputError:  { borderColor: ERROR_COL },
@@ -483,16 +486,16 @@ const styles = StyleSheet.create({
   switchLabel: { fontSize: 14, color: "#374151", fontWeight: "600" },
 
   selectRow:            { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  selectChip:           { paddingHorizontal: 16, paddingVertical: 10, borderRadius: 8, borderWidth: 1.5, borderColor: "#D1D5DB", backgroundColor: "#F9FAFB" },
-  selectChipActive:     { backgroundColor: "#22C55E", borderColor: "#22C55E" },
+  selectChip:           { paddingHorizontal: 16, paddingVertical: 10, borderRadius: 8, borderWidth: 1.5, borderColor: colors.border, backgroundColor: colors.primaryTint },
+  selectChipActive:     { backgroundColor: colors.primary, borderColor: colors.primary },
   selectChipText:       { fontSize: 13, fontWeight: "600", color: "#374151" },
   selectChipTextActive: { color: "#fff", fontWeight: "700" },
 
   footer: {
     flexDirection: "row", gap: 12, padding: 16,
-    borderTopWidth: 1, borderTopColor: "#F3F4F6",
+    borderTopWidth: 1, borderTopColor: colors.canvas,
   },
-  cancelBtn:  { flex: 1, paddingVertical: 14, borderRadius: 10, borderWidth: 1.5, borderColor: "#D1D5DB", alignItems: "center" },
+  cancelBtn:  { flex: 1, paddingVertical: 14, borderRadius: 10, borderWidth: 1.5, borderColor: colors.border, alignItems: "center" },
   cancelText: { fontSize: 15, fontWeight: "700", color: "#374151" },
   saveBtn:    { flex: 2, paddingVertical: 14, borderRadius: 10, backgroundColor: PRIMARY, alignItems: "center" },
   saveText:   { fontSize: 15, fontWeight: "700", color: "#fff" },
@@ -503,8 +506,8 @@ const styles = StyleSheet.create({
     width: "100%",
     borderRadius: 14,
     borderWidth: 1.5,
-    borderColor: "#E5E7EB",
-    backgroundColor: "#F9FAFB",
+    borderColor: colors.border,
+    backgroundColor: colors.primaryTint,
     overflow: "hidden",
     alignItems: "center",
     justifyContent: "center",
@@ -561,7 +564,7 @@ const styles = StyleSheet.create({
     width: 52,
     height: 52,
     borderRadius: 26,
-    backgroundColor: "#DCFCE7",
+    backgroundColor: colors.primarySoft,
     alignItems: "center",
     justifyContent: "center",
     marginBottom: 4,
@@ -569,11 +572,11 @@ const styles = StyleSheet.create({
   placeholderTitle: {
     fontSize: 14,
     fontWeight: "700",
-    color: "#1F2937",
+    color: colors.ink,
   },
   placeholderSub: {
     fontSize: 12,
-    color: "#6B7280",
+    color: colors.muted,
   },
   imageActionRow: {
     flexDirection: "row",
@@ -589,7 +592,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     paddingHorizontal: 12,
     borderRadius: 10,
-    backgroundColor: "#F0FDF4",
+    backgroundColor: colors.primaryTint,
     borderWidth: 1,
     borderColor: "#BBF7D0",
   },
@@ -600,7 +603,7 @@ const styles = StyleSheet.create({
   actionBtnText: {
     fontSize: 13,
     fontWeight: "600",
-    color: "#15803D",
+    color: colors.primaryDark,
   },
   urlToggleBtn: {
     flexDirection: "row",
@@ -611,7 +614,7 @@ const styles = StyleSheet.create({
   },
   urlToggleText: {
     fontSize: 12,
-    color: "#6B7280",
+    color: colors.muted,
     fontWeight: "500",
   },
   urlInputBox: {

@@ -1,3 +1,4 @@
+import { colors } from "../../brand";
 import { ActivityIndicator, StyleSheet, Text, Pressable, View } from "react-native";
 
 interface AuthButtonProps {
@@ -40,9 +41,9 @@ export function AuthButton({
 const styles = StyleSheet.create({
   pressable: {
     borderRadius: 12,
-    backgroundColor: "#16A34A",
+    backgroundColor: colors.primary,
     overflow: "hidden",
-    shadowColor: "#16A34A",
+    shadowColor: colors.primary,
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.2,
     shadowRadius: 8,

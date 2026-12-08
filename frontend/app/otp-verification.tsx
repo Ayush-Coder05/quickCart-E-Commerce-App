@@ -1,3 +1,4 @@
+import { colors } from "../brand";
 import { router, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, StyleSheet, Text, View } from "react-native";
@@ -248,23 +249,23 @@ export default function OtpVerificationScreen() {
 
 const styles = StyleSheet.create({
   emailBox: {
-    backgroundColor: "#F3F4F6",
+    backgroundColor: colors.canvas,
     borderRadius: 10,
     paddingVertical: 12,
     paddingHorizontal: 16,
     marginBottom: 16,
     alignItems: "center",
     borderWidth: 1,
-    borderColor: "#E5E7EB",
+    borderColor: colors.border,
   },
   emailText: {
-    color: "#1F2937",
+    color: colors.ink,
     fontSize: 15,
     fontWeight: "700",
     textAlign: "center",
   },
   instruction: {
-    color: "#6B7280",
+    color: colors.muted,
     fontSize: 14,
     lineHeight: 22,
     marginBottom: 20,
@@ -280,11 +281,11 @@ const styles = StyleSheet.create({
     marginTop: 16,
     borderWidth: 1,
   },
-  statusSuccess: { backgroundColor: "#DCFCE7", borderColor: "#86EFAC" },
+  statusSuccess: { backgroundColor: colors.primarySoft, borderColor: "#86EFAC" },
   statusError:   { backgroundColor: "#FEE2E2", borderColor: "#FECACA" },
   statusText:    { fontSize: 13, fontWeight: "600", textAlign: "center" },
-  statusTextSuccess: { color: "#15803D" },
-  statusTextError:   { color: "#B91C1C" },
+  statusTextSuccess: { color: colors.primaryDark },
+  statusTextError:   { color: colors.danger },
 
   // Resend
   resendSection: {
@@ -292,8 +293,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 10,
   },
-  resendLabel: { color: "#6B7280", fontSize: 13, fontWeight: "500" },
-  cooldownText: { color: "#9CA3AF", fontSize: 13, fontWeight: "500" },
-  cooldownNum:  { fontWeight: "700", color: "#6B7280" },
+  resendLabel: { color: colors.muted, fontSize: 13, fontWeight: "500" },
+  cooldownText: { color: colors.subtle, fontSize: 13, fontWeight: "500" },
+  cooldownNum:  { fontWeight: "700", color: colors.muted },
 });
 

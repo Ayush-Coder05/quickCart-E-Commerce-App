@@ -2,34 +2,14 @@
 //
 // Catalog and content service powered by MongoDB FastAPI backend (/api/...)
 
-import { API_BASE_URL, api } from "../utils/api";
-
-export function normalizeProductImageUrl(rawUrl?: string): string {
-  if (!rawUrl) return "";
-  const trimmed = String(rawUrl).trim();
-  if (trimmed.startsWith("/photo-") || trimmed.startsWith("photo-")) {
-    return `https://images.unsplash.com/${trimmed.replace(/^\//, "")}`;
-  }
-  if (trimmed.startsWith("//")) {
-    return `https:${trimmed}`;
-  }
-  if (trimmed.startsWith("/uploads/")) {
-    return `${API_BASE_URL}${trimmed}`;
-  }
-  if (trimmed.includes(":5000/uploads/")) {
-    const path = trimmed.substring(trimmed.indexOf("/uploads/"));
-    return `${API_BASE_URL}${path}`;
-  }
-  return trimmed;
-}
+import { api } from "../utils/api";
+import { getProductPhotos, normalizeProductImageUrl, subscribeToProductPhotos, subscribeToStock } from "./productPhotos";
+export { normalizeProductImageUrl } from "./productPhotos";
 
 export interface FirestoreBanner {
   id: string;
   title: string;
   subtitle?: string;
-  imageUrl?: string;
-  emoji?: string;
-  gradientColors?: string[];
   order: number;
 }
 
@@ -57,7 +37,8 @@ export interface FirestoreProduct {
   rating: number;
   price?: number;
   label?: string;
-  availability: "available" | "out_of_stock";
+  availability: "available" | "out_of_stock" | "unavailable";
+  availableStock?: number;
   imageUrl?: string;
   emoji?: string;
   updatedAt?: number;
@@ -97,26 +78,36 @@ function normalizeId(value: string | null | undefined): string {
     .replace(/^_+|_+$/g, "");
 }
 
-function normalizeAvailability(value: unknown): "available" | "out_of_stock" {
+function normalizeAvailability(value: unknown): FirestoreProduct["availability"] {
   const raw = String(value ?? "available").toLowerCase();
+  if (raw === "unavailable") return "unavailable";
   if (raw.includes("out") || raw.includes("sold") || raw === "false") {
     return "out_of_stock";
   }
   return "available";
 }
 
-function defaultBanners(stateName: string): FirestoreBanner[] {
-  return [
-    {
-      id: "default-local",
-      title: `Fresh picks in ${stateName}`,
-      subtitle: "Groceries, daily essentials, and quick delivery near you",
-      emoji: "Cart",
-      gradientColors: ["#22C55E", "#16A34A", "#15803D"],
-      order: 0,
-    },
-  ];
+function localBanner(stateName: string) {
+  return {
+    title: `The local shelf in ${stateName}`,
+    subtitle: "Find groceries and everyday staples for your area.",
+  };
 }
+
+const legacyBannerCopy: Record<string, { title: string; subtitle: string }> = {
+  b_10min_global: {
+    title: "Make room for the everyday",
+    subtitle: "Browse groceries and home essentials in your delivery area.",
+  },
+  b_festive_global: {
+    title: "Start with the pantry",
+    subtitle: "Find grains, cooking oils and snacks for your next shop.",
+  },
+  b_fresh_global: {
+    title: "Plan around the produce",
+    subtitle: "Browse fruit and vegetables available near you.",
+  },
+};
 
 async function getCatalog<T>(url: string): Promise<T> {
   const controller = new AbortController();
@@ -133,20 +124,16 @@ export async function getStateBanners(stateName: string): Promise<FirestoreBanne
     const queryParam = stateName ? `?stateName=${encodeURIComponent(stateName)}` : "";
     const res = await getCatalog<{ banners: any[] }>(`/api/banners${queryParam}`);
     if (res?.banners && res.banners.length > 0) {
-      return res.banners.map((b: any) => ({
-        id: b.id || b._id,
-        title: b.title || "",
-        subtitle: b.subtitle,
-        imageUrl: b.imageUrl,
-        emoji: b.emoji,
-        gradientColors: b.gradientColors,
-        order: b.order ?? 0,
-      }));
+      return res.banners.map((b) => {
+        const id = String(b.id || b._id);
+        const copy = legacyBannerCopy[id] ?? (id.startsWith("b_state_") ? localBanner(stateName) : undefined);
+        return { id, title: copy?.title ?? b.title ?? "", subtitle: copy?.subtitle ?? b.subtitle, order: b.order ?? 0 };
+      });
     }
   } catch (err) {
     console.warn("[firestoreService] MongoDB banners fetch error:", err);
   }
-  return defaultBanners(stateName);
+  return [{ id: "default-local", ...localBanner(stateName), order: 0 }];
 }
 
 export async function getStateCategories(): Promise<FirestoreCategory[]> {
@@ -190,10 +177,55 @@ async function getStateProducts(stateName: string): Promise<FirestoreProduct[]> 
     price: Number(p.price ?? 0),
     label: p.label,
     availability: normalizeAvailability(p.availability),
-    imageUrl: normalizeProductImageUrl(p.imageUrl),
+    availableStock: p.availableStock,
+    imageUrl: p.photoUpdatedAt ? normalizeProductImageUrl(p.imageUrl) : normalizeProductImageUrl(p.imageUrl) || undefined,
     emoji: p.emoji || "Bag",
-    updatedAt: p.updatedAt ? new Date(p.updatedAt).getTime() : undefined,
+    updatedAt: p.photoUpdatedAt || p.updatedAt ? new Date(p.photoUpdatedAt ?? p.updatedAt).getTime() : undefined,
   }));
+}
+
+function subscribeToProductData<T>(load: () => Promise<T>, onData: (data: T) => void, onError: () => void) {
+  let active = true;
+  let loading = false;
+  let queued = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const sync = async () => {
+    if (!active) return;
+    if (loading) {
+      queued = true;
+      return;
+    }
+    clearTimeout(timer);
+    timer = undefined;
+    loading = true;
+    try {
+      const data = await load();
+      if (active) onData(data);
+    } catch {
+      if (active) onError();
+    } finally {
+      loading = false;
+      if (active) {
+        if (queued) {
+          queued = false;
+          void sync();
+        } else {
+          timer = setTimeout(sync, PRODUCT_REFRESH_INTERVAL_MS);
+        }
+      }
+    }
+  };
+
+  void sync();
+
+  return {
+    retry: () => void sync(),
+    unsubscribe: () => {
+      active = false;
+      clearTimeout(timer);
+    },
+  };
 }
 
 export function subscribeToStateProducts(
@@ -201,32 +233,29 @@ export function subscribeToStateProducts(
   onProducts: (products: FirestoreProduct[]) => void,
   onError: () => void,
 ) {
-  let active = true;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-
-  const sync = async () => {
-    timer = undefined;
-    try {
-      const products = await getStateProducts(stateName);
-      if (active) onProducts(products);
-    } catch {
-      if (active) onError();
-    } finally {
-      if (active) timer = setTimeout(sync, PRODUCT_REFRESH_INTERVAL_MS);
-    }
+  let base: FirestoreProduct[] | undefined;
+  const publish = () => {
+    if (!base) return;
+    const photos = getProductPhotos();
+    onProducts(base.map((product) => {
+      const photo = photos.get(product.id);
+      return photo ? { ...product, ...photo } : product;
+    }));
   };
 
-  void sync();
+  const stopWatching = subscribeToProductPhotos(publish);
+  const catalogue = subscribeToProductData(() => getStateProducts(stateName), (products) => {
+    base = products;
+    publish();
+  }, onError);
+  const stopWatchingStock = subscribeToStock(catalogue.retry);
 
   return {
-    retry: () => {
-      if (!active || timer === undefined) return;
-      clearTimeout(timer);
-      void sync();
-    },
+    retry: catalogue.retry,
     unsubscribe: () => {
-      active = false;
-      clearTimeout(timer);
+      catalogue.unsubscribe();
+      stopWatching();
+      stopWatchingStock();
     },
   };
 }
@@ -252,9 +281,10 @@ export function subscribeToAdminProducts(states: string[], callback: (products: 
           price: Number(p.price ?? 0),
           label: p.label,
           availability: normalizeAvailability(p.availability),
-          imageUrl: normalizeProductImageUrl(p.imageUrl),
+          availableStock: p.availableStock,
+          imageUrl: p.photoUpdatedAt ? normalizeProductImageUrl(p.imageUrl) : normalizeProductImageUrl(p.imageUrl) || undefined,
           emoji: p.emoji || "Bag",
-          updatedAt: p.updatedAt ? new Date(p.updatedAt).getTime() : undefined,
+          updatedAt: p.photoUpdatedAt || p.updatedAt ? new Date(p.photoUpdatedAt ?? p.updatedAt).getTime() : undefined,
           source: "root",
           stock: p.stock ?? 0,
         } as any));

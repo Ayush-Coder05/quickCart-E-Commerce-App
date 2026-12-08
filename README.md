@@ -43,6 +43,7 @@ quickCart00000/
 Double-click `start-backend.bat` or run:
 ```powershell
 cd backend
+python -m pip install -r requirements.txt
 python -m uvicorn main:app --host 0.0.0.0 --port 5000 --reload
 ```
 - **API URL**: `http://localhost:5000`
@@ -57,6 +58,18 @@ npx expo start
 - Press **`a`** to open in Android Emulator / Device.
 - Press **`w`** to open in Web Browser.
 - Scan the QR code with **Expo Go** on your phone.
+
+### MongoDB product photos
+
+Camera and gallery photos up to 5 MB are stored in the product document. FastAPI serves each saved upload at a versioned URL. The `All` product holds the shared image for records linked by a parent product ID, common product ID, or SKU. Older seeded records are linked by their catalogue IDs. A location edit overrides the shared image for that record until the next `All` update. Customer and admin screens read the effective photo through the API. Photo writes require a signed-in QuickCart admin.
+
+### Stock allocations
+
+The `All` product is the master inventory for its linked locations. Open **Available Items** and use **Edit allocations** to change the total stock and location allocations together. The editor loads the latest MongoDB counts and saves when the allocations fit within the total. Checkout for an overallocated product resumes after its inventory is corrected.
+
+Use **Preview bulk correction** in **Available Items** to review every overallocated product. The preview shows the current and proposed allocations for each location. **Confirm update** backs up the current allocations in MongoDB's `inventoryCorrectionBackups` collection and applies the correction. The master stock remains the inventory limit. **Preview equal distribution** divides a selected master's stock evenly among its linked locations, assigning any remainder in location order.
+
+FastAPI saves manual allocations in a MongoDB transaction on replica sets and sharded clusters. Standalone MongoDB uses the existing atomic inventory journal and revision checks. Pending changes are recovered on the next inventory request. Checkout IDs prevent retries from deducting stock again. A cancellation restores only stock recorded as deducted for that order.
 
 ---
 

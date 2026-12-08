@@ -1,3 +1,4 @@
+import { colors } from "../../brand";
 import { useEffect, useRef, useState } from "react";
 import { StyleSheet, Text, Pressable, View } from "react-native";
 
@@ -74,11 +75,11 @@ const styles = StyleSheet.create({
     marginBottom: 18,
   },
   timerText: {
-    color: "#6B7280",
+    color: colors.muted,
     fontSize: 13,
   },
   timerCount: {
-    color: "#16A34A",
+    color: colors.primary,
     fontSize: 13,
     fontWeight: "800",
   },
@@ -89,7 +90,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
   },
   resendText: {
-    color: "#16A34A",
+    color: colors.primary,
     fontSize: 13,
     fontWeight: "800",
     textDecorationLine: "underline",

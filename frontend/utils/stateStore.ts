@@ -6,6 +6,7 @@
 //  automatically, which is desirable for a location-aware app).
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useSyncExternalStore } from 'react';
 
 type StateStoreListener = (state: string | null) => void;
 
@@ -103,3 +104,10 @@ class StateStore {
 
 /** Singleton instance - import this anywhere in the app. */
 export const stateStore = new StateStore();
+
+const subscribeToSelectedState = (listener: () => void) => stateStore.subscribe(listener);
+const getSelectedState = () => stateStore.current;
+
+export function useSelectedState() {
+  return useSyncExternalStore(subscribeToSelectedState, getSelectedState, getSelectedState);
+}
