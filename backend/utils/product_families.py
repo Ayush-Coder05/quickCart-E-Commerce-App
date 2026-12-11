@@ -6,10 +6,12 @@ from bson import ObjectId
 LOCATION_FIELDS = ("stateName", "state", "stateId")
 LOCAL_AREA_FIELDS = (
     "city", "cityId", "serviceCity", "address", "addressId", "deliveryAddress",
-    "serviceArea", "serviceAreaId",
+    "serviceArea", "serviceAreaId", "serviceAddress", "postalCode", "pincode",
 )
 IDENTITY_FIELDS = {"parentProductId": "id", "productId": "id", "sku": "sku"}
-PRODUCT_FAMILY_FIELDS = {name: 1 for name in ("id", *LOCATION_FIELDS, *LOCAL_AREA_FIELDS, *IDENTITY_FIELDS)}
+PRODUCT_FAMILY_FIELDS = {
+    name: 1 for name in ("id", "addressAllocationMaster", *LOCATION_FIELDS, *LOCAL_AREA_FIELDS, *IDENTITY_FIELDS)
+}
 
 
 def identifier(value):
@@ -27,6 +29,10 @@ def is_all_locations(product: dict) -> bool:
         if value and (not isinstance(value, str) or value.strip().casefold() not in {"", "all"}):
             return False
     return True
+
+
+def is_allocation_master(product: dict) -> bool:
+    return is_all_locations(product) or product.get("addressAllocationMaster") is True
 
 
 def seed_location_id(value: str) -> str:

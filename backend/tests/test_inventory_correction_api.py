@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import os
 from concurrent.futures import ThreadPoolExecutor
@@ -6,12 +7,14 @@ from unittest import TestCase, skipUnless
 from unittest.mock import patch
 from uuid import uuid4
 
+from bson import ObjectId
 from fastapi import FastAPI
 from motor.motor_asyncio import AsyncIOMotorClient
 from pymongo import MongoClient
 
 from routers import orders, products
 from utils import security
+from utils.address_backfill import backfill_delivery_addresses
 
 
 MONGO_TEST_URI = os.environ.get("QUICKCART_TEST_MONGO_URI")
@@ -81,6 +84,227 @@ class InventoryCorrectionAPITests(TestCase):
 
     def stock(self, *product_ids):
         return [self.database.products.find_one({"_id": product_id})["stock"] for product_id in product_ids]
+
+    def test_address_backfill_splits_only_covered_stock_and_is_repeatable(self):
+        self.database.products.insert_many([
+            self.product("milk", "All", 100),
+            self.product("milk-bihar", "Bihar", 50, "milk"),
+            self.product("biscuits", "Bihar", 35),
+            self.product("coconut", "Goa", 35),
+        ])
+        self.database.addresses.insert_many([
+            {"id": "patna-first", "userId": "shopper-fake", "state": "Bihar", "city": "Patna", "streetArea": "Test Road"},
+            {"id": "patna-second", "userId": "shopper-fake", "state": "Bihar", "city": "Patna", "streetArea": "Sample Road"},
+        ])
+
+        async def run(apply):
+            motor = AsyncIOMotorClient(MONGO_TEST_URI, serverSelectionTimeoutMS=3000)
+            try:
+                return await backfill_delivery_addresses(motor[self.database.name], apply=apply)
+            finally:
+                motor.close()
+
+        preview = asyncio.run(run(False))
+        self.assertEqual(preview, {"products": 2, "addresses": 2, "allocations": 4, "backupId": None})
+        self.assertEqual(self.stock("milk", "milk-bihar", "biscuits", "coconut"), [100, 50, 35, 35])
+        applied = asyncio.run(run(True))
+        self.assertEqual(applied["allocations"], 4)
+        self.assertEqual(self.stock("milk", "milk-bihar", "biscuits", "coconut"), [100, 18, 35, 35])
+        self.assertEqual(asyncio.run(run(True))["allocations"], 0)
+        self.assertEqual(self.database.inventoryCorrectionBackups.count_documents({"kind": "deliveryAddressBackfill"}), 1)
+
+        response = self.client.get("/api/orders/stats/available?grouped=true", headers=self.admin)
+        items = {product["id"]: product for product in response.json()["products"]}
+        for product_id, total, allocated, share in (("milk", 100, 50, 16), ("biscuits", 35, 35, 11)):
+            item = items[product_id]
+            self.assertEqual((item["inventory"]["totalStock"], item["inventory"]["allocatedStock"]), (total, allocated))
+            self.assertEqual([address["stock"] for address in item["availableAddresses"]], [share, share])
+            self.assertEqual(item["allocationInventory"]["states"], ["Bihar"])
+            self.assertEqual(item["allocationCount"], 3)
+            editor = self.client.get(f"/api/products/{product_id}/allocations", headers=self.admin)
+            self.assertEqual(editor.status_code, 200)
+            self.assertEqual(item["allocationInventory"], editor.json())
+            self.assertEqual([location["label"] for location in editor.json()["locations"]], [
+                "Bihar", "Bihar · Patna · Sample Road", "Bihar · Patna · Test Road",
+            ])
+            saved = self.client.get("/api/orders/stock", params={"productId": product_id, "addressId": "patna-first"},
+                                    headers=self.customer)
+            self.assertEqual(saved.json()["limits"][product_id], share)
+            fallback = self.client.post("/api/orders", headers=self.customer, json={
+                "cartItems": [{"id": product_id, "title": product_id, "quantity": 1, "price": 100}],
+                "selectedAddress": {"state": "Bihar", "city": "Patna", "streetArea": "Third Road"},
+                "grandTotal": 130, "itemTotal": 100, "deliveryFee": 30,
+            })
+            self.assertEqual(fallback.status_code, 200, fallback.text)
+        self.assertEqual(items["coconut"]["availableAddresses"], [])
+        self.assertEqual(items["coconut"]["allocationInventory"]["states"], ["Goa"])
+        storefront = self.client.get("/api/products", params={"limit": 100}).json()["products"]
+        self.assertFalse(any(product.get("allocationOnly") for product in storefront))
+
+    def test_single_location_product_can_edit_totals_and_availability_in_the_same_sheet(self):
+        self.database.products.insert_one(self.product("coconut", "Goa", 35))
+        endpoint = "/api/products/coconut/allocations"
+        existing = self.client.get(endpoint, headers=self.admin).json()
+        self.assertEqual(existing["locations"], [
+            {"id": "coconut", "label": "Goa", "state": "Goa", "stock": 35, "availability": "available"},
+        ])
+        payload = {"totalStock": 40, "expectedTotalStock": 35, "allocations": {
+            "coconut": {"stock": 30, "expectedStock": 35, "availability": "out_of_stock", "expectedAvailability": "available"},
+        }}
+        self.assertEqual(self.client.put(endpoint, json={**payload, "totalStock": 29}, headers=self.admin).status_code, 409)
+        saved = self.client.put(endpoint, json=payload, headers=self.admin)
+        self.assertEqual(saved.json(), {"success": True, "totalStock": 40, "allocatedStock": 30, "unallocatedStock": 10})
+        self.assertEqual(self.client.put(endpoint, json=payload, headers=self.admin).status_code, 409)
+        editor = self.client.get(endpoint, headers=self.admin).json()
+        location, = editor["locations"]
+        self.assertEqual((location["label"], location["stock"], location["availability"]), ("Goa", 30, "out_of_stock"))
+        item = self.client.get("/api/products/coconut", params={"stateName": "Goa"}).json()["product"]
+        self.assertEqual((item["stock"], item["availableStock"]), (40, 0))
+        saved = self.client.put(endpoint, headers=self.admin, json={
+            location["id"]: {"stock": 31, "expectedStock": 30, "availability": "available", "expectedAvailability": "out_of_stock"},
+        })
+        self.assertEqual(saved.status_code, 200, saved.text)
+        item = self.client.get("/api/products/coconut", params={"stateName": "Goa"}).json()["product"]
+        self.assertEqual((item["stock"], item["availableStock"]), (40, 31))
+
+    def test_grouped_addresses_and_stock_persist_in_a_new_session(self):
+        from fastapi.testclient import TestClient
+
+        address_id = ObjectId()
+        master_id = ObjectId()
+        self.database.addresses.insert_many([
+            {"_id": address_id, "id": "lucknow", "state": "Uttar Pradesh", "city": "Lucknow",
+             "houseFlat": "42", "streetArea": "Test Lane", "postalCode": "226001", "phone": "private"},
+            {"id": "unrelated", "state": "Bihar", "city": "Patna", "streetArea": "Unrelated Lane"},
+        ])
+        endpoint = "/api/orders/stats/available?grouped=true"
+        self.database.products.insert_many([
+            {**self.product("coffee", "All", 2000), "_id": master_id},
+            {**self.product("coffee-bihar", "Bihar", 600, "coffee"), "city": "Patna", "serviceAddress": "10 Test Road"},
+            {**self.product("coffee-bihar-other", " bIHAR ", 200, "coffee"), "city": "Vaishali",
+             "serviceAddress": "8 Market Street"},
+            {**self.product("coffee-up", "Uttar Pradesh", 600, "coffee"), "addressId": "lucknow"},
+            {**self.product("coffee-delhi", "Delhi", 300, "coffee"), "city": "New Delhi",
+             "serviceAddress": "4 Sample Street", "availability": "out_of_stock"},
+            {**self.product("coffee-goa", "Goa", 0, "coffee"), "city": "Panaji", "serviceAddress": "2 Sample Road"},
+            self.product("coffee-karnataka", "Karnataka", 100, "coffee"),
+        ])
+
+        def coffee(client, headers):
+            response = client.get(endpoint, headers=headers)
+            self.assertEqual(response.status_code, 200, response.text)
+            products = response.json()["products"]
+            self.assertEqual([product["id"] for product in products if product["id"].startswith("coffee")], ["coffee"])
+            return next(product for product in products if product["id"] == "coffee")
+
+        self.assertEqual(self.client.get(endpoint).status_code, 401)
+        self.assertEqual(self.client.get(endpoint, headers=self.customer).status_code, 403)
+        item = coffee(self.client, self.admin)
+        editor_url = f"/api/products/{master_id}/allocations"
+        expected_states = ["Bihar", "Delhi", "Goa", "Karnataka", "Uttar Pradesh"]
+        self.assertEqual(item["allocationInventory"]["states"], expected_states)
+        self.assertEqual(item["allocationInventory"], self.client.get(editor_url, headers=self.admin).json())
+        rows = {loc["id"]: loc for loc in item["allocationInventory"]["locations"]}
+        self.assertEqual(rows["coffee-delhi"]["availability"], "out_of_stock")
+        self.assertEqual(rows["coffee-goa"]["stock"], 0)
+        self.assertEqual(rows["coffee-karnataka"]["state"], "Karnataka")
+        self.assertEqual(item["availableAddresses"], [
+            {"id": "coffee-up", "state": "Uttar Pradesh", "city": "Lucknow", "serviceAddress": "42, Test Lane",
+             "postalCode": "226001", "stock": 600, "availability": "available"},
+            {"id": "coffee-bihar", "state": "Bihar", "city": "Patna", "serviceAddress": "10 Test Road",
+             "postalCode": "", "stock": 600, "availability": "available"},
+            {"id": "coffee-bihar-other", "state": "bIHAR", "city": "Vaishali", "serviceAddress": "8 Market Street",
+             "postalCode": "", "stock": 200, "availability": "available"},
+        ])
+        self.assertEqual((item["inventory"]["allocatedStock"], item["inventory"]["unallocatedStock"]), (1800, 200))
+        url = "/api/products/coffee/allocations/coffee-up"
+        payload = {"stock": 700, "expectedStock": 600, "availability": "out_of_stock", "expectedAvailability": "available"}
+        self.assertEqual(self.client.put(url, json=payload, headers=self.customer).status_code, 403)
+        self.assertEqual(self.client.put(url.replace("coffee-up", "tea-bihar"), json=payload, headers=self.admin).status_code, 404)
+        self.assertEqual(self.client.put(url, json={**payload, "stock": -1}, headers=self.admin).status_code, 422)
+        self.assertEqual(self.client.put(url, json={**payload, "stock": 801}, headers=self.admin).status_code, 409)
+        saved = self.client.put(url, json=payload, headers=self.admin)
+        self.assertEqual(saved.json(), {"success": True, "totalStock": 2000, "allocatedStock": 1900, "unallocatedStock": 100})
+        self.assertEqual(self.client.put(url, json=payload, headers=self.admin).status_code, 409)
+        app = FastAPI()
+        app.include_router(orders.router)
+        with ExitStack() as stack:
+            motor = AsyncIOMotorClient(MONGO_TEST_URI, serverSelectionTimeoutMS=3000)
+            stack.callback(motor.close)
+            for module in (orders, security):
+                stack.enter_context(patch.object(module, "db", motor[self.database.name]))
+            restarted = stack.enter_context(TestClient(app))
+            item = coffee(restarted, self.auth("admin-fake"))
+        self.assertEqual([address["id"] for address in item["availableAddresses"]], ["coffee-bihar", "coffee-bihar-other"])
+        self.assertEqual(item["allocationInventory"]["states"], expected_states)
+        self.assertEqual(item["inventory"]["unallocatedStock"], 100)
+        bulk = self.client.put("/api/products/coffee/allocations", headers=self.admin, json={
+            "coffee-up": {"stock": 700, "expectedStock": 700, "availability": "available", "expectedAvailability": "out_of_stock"},
+            "coffee-bihar-other": {"stock": 200, "expectedStock": 200, "availability": "out_of_stock",
+                                   "expectedAvailability": "available"},
+        })
+        self.assertEqual(bulk.status_code, 200, bulk.text)
+        item = coffee(self.client, self.admin)
+        self.assertEqual(item["allocationInventory"], self.client.get(editor_url, headers=self.admin).json())
+        self.assertEqual(item["allocationInventory"]["states"], expected_states)
+        self.assertEqual(item["availableAddresses"][0]["stock"], 700)
+
+        added = self.client.post("/api/products", headers=self.admin, json={
+            "title": "Coffee", "price": 100, "categoryId": "grocery", "stateName": "Puducherry",
+            "stock": 0, "parentProductId": "coffee",
+        })
+        self.assertEqual(added.status_code, 200, added.text)
+        location_url = f"/api/products/{added.json()['product']['_id']}"
+        item = coffee(self.client, self.admin)
+        self.assertEqual(item["allocationInventory"], self.client.get(editor_url, headers=self.admin).json())
+        self.assertIn("Puducherry", item["allocationInventory"]["states"])
+        updated = self.client.put(location_url, headers=self.admin, json={"stateName": "Chandigarh"})
+        self.assertEqual(updated.status_code, 200, updated.text)
+        item = coffee(self.client, self.admin)
+        self.assertEqual(item["allocationInventory"]["states"], sorted([*expected_states, "Chandigarh"]))
+        removed = self.client.delete(location_url, headers=self.admin)
+        self.assertEqual(removed.status_code, 200, removed.text)
+        item = coffee(self.client, self.admin)
+        self.assertEqual(item["allocationInventory"], self.client.get(editor_url, headers=self.admin).json())
+        self.assertEqual(item["allocationInventory"]["states"], expected_states)
+
+        duplicate = {"title": "Duplicate", "price": 100, "categoryId": "grocery", "stateName": "Uttar Pradesh",
+                     "addressId": str(address_id), "parentProductId": "coffee", "stock": 0}
+        result = self.client.post("/api/products", json=duplicate, headers=self.admin)
+        self.assertEqual(result.status_code, 409, result.text)
+        move = self.client.put("/api/products/coffee-goa", headers=self.admin, json={
+            "stateName": "Uttar Pradesh", "city": "Lucknow", "serviceAddress": "42 Test Lane", "postalCode": "226001",
+        })
+        self.assertEqual(move.status_code, 409, move.text)
+
+    def test_address_edits_serialize_with_other_allocations_and_keep_local_pricing(self):
+        self.database.products.insert_many([
+            self.product("coffee", "All", 100),
+            {**self.product("coffee-bihar", "Bihar", 30, "coffee"), "city": "Patna", "serviceAddress": "10 Test Road"},
+            {**self.product("coffee-delhi", "Delhi", 30, "coffee"), "city": "New Delhi",
+             "serviceAddress": "4 Sample Street", "price": 110},
+        ])
+
+        def save(location):
+            return self.client.put(f"/api/products/coffee/allocations/{location}", headers=self.admin, json={
+                "stock": 60, "expectedStock": 30, "availability": "available", "expectedAvailability": "available",
+            })
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(save, ("coffee-bihar", "coffee-delhi")))
+        self.assertEqual(sorted(result.status_code for result in results), [200, 409])
+        stocks = self.stock("coffee-bihar", "coffee-delhi")
+        self.assertEqual(sorted(stocks), [30, 60])
+        for price in (110, 130):
+            result = self.client.put("/api/products/coffee", headers=self.admin, json={
+                "name": "Roasted Coffee", "description": "New description", "price": price,
+            })
+            self.assertEqual(result.status_code, 200, result.text)
+        for location, expected_price in (("coffee-bihar", 130), ("coffee-delhi", 110)):
+            item = self.client.get(f"/api/products/{location}").json()["product"]
+            self.assertEqual((item["title"], item["name"], item["description"], item["price"]),
+                             ("Roasted Coffee", "Roasted Coffee", "New description", expected_price))
+        self.assertEqual(self.stock("coffee-bihar", "coffee-delhi"), stocks)
 
     def test_admin_photo_update_reaches_linked_locations(self):
         png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+XnLkAAAAASUVORK5CYII=")

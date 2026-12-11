@@ -2,7 +2,7 @@ import asyncio
 import logging
 import re
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Literal, Optional
 from uuid import uuid4
 from fastapi import APIRouter, Depends, Form, HTTPException, Request, Response
 from pydantic import BaseModel, Field, StrictInt, ValidationError
@@ -11,16 +11,19 @@ from pymongo import ReturnDocument
 from pymongo.errors import PyMongoError
 
 from config.database import db
-from utils.product_families import global_product_keys, identifier, is_all_locations, product_family
+from utils.product_families import global_product_keys, identifier, is_allocation_master, product_family
 from utils.product_photos import (
     IMAGE_TYPES, PHOTO_LOOKUP_FIELDS, PHOTO_SUMMARY_FIELDS, PUBLIC_PRODUCT_FIELDS, apply_effective_photos,
     get_global_photos, index_global_photos, photo_revision, photo_summary, product_photo_fields, read_photo,
 )
 from utils.inventory import (
-    ACTIVE_PRODUCTS, Inventory, InventoryWrite, change_inventory, insert_document,
-    inventory_snapshot, is_whole_stock, settle_inventory, stock_value, update_document, validate_stock,
+    ACTIVE_PRODUCTS, DUPLICATE_ALLOCATION, SHARED_PRODUCT_FIELDS, Inventory, InventoryWrite, allocation_record,
+    change_inventory, insert_document, inventory_snapshot, is_whole_stock, location_rank, settle_inventory,
+    stock_value, update_document, validate_stock,
 )
-from utils.inventory_corrections import Distribution, confirm_correction, location_label, preview_correction
+from utils.inventory_locations import address_reference, first_text, linked_addresses, location_state
+from utils.inventory_allocations import allocation_inventory, editable_locations
+from utils.inventory_corrections import Distribution, confirm_correction, preview_correction
 from utils.security import get_current_user
 
 router = APIRouter(prefix="/api/products", tags=["products"])
@@ -61,6 +64,8 @@ class ProductCreate(BaseModel):
     city: Optional[str] = ""
     serviceArea: Optional[str] = ""
     addressId: Optional[str] = ""
+    serviceAddress: str = ""
+    postalCode: str = Field(default="", pattern=r"^(?:[0-9]{6})?$")
     tags: Optional[list] = []
     rating: Optional[float] = 4.5
     label: Optional[str] = ""
@@ -78,7 +83,8 @@ async def get_products(
     search: Optional[str] = None,
     limit: int = 100
 ):
-    conditions = [ACTIVE_PRODUCTS]
+    catalogue_filter = {**ACTIVE_PRODUCTS, "allocationOnly": {"$ne": True}}
+    conditions = [catalogue_filter]
 
     if stateName:
         regex = re.compile(f"^{re.escape(stateName.strip())}$", re.IGNORECASE)
@@ -131,7 +137,7 @@ async def get_products(
 
     # Fallback if state filter returned 0 products: return all products
     if len(products) == 0 and stateName:
-        fb_query = dict(ACTIVE_PRODUCTS)
+        fb_query = dict(catalogue_filter)
         if search:
             s_regex = re.compile(re.escape(search), re.IGNORECASE)
             fb_query["$or"] = [{"title": s_regex}, {"description": s_regex}]
@@ -238,20 +244,51 @@ async def apply_inventory_correction(
     return result
 
 
-async def save_new_product(data: dict) -> None:
+async def save_new_product(data: dict) -> dict:
     proposed = validate_stock(data.get("stock"))
 
     async def plan(inventory):
         if inventory.find(data["id"]):
             raise HTTPException(409, "This product ID is already in use.")
         new_product = {**data, "stock": 0}
-        combined = Inventory([*inventory.products.values(), new_product])
-        if combined.master_ids[str(data["_id"])] is None:
+        combined = await inventory_with_location(inventory, new_product)
+        validate_location(new_product, combined)
+        master_id = combined.master_ids[str(data["_id"])]
+        if master_id is None:
             raise HTTPException(409, "Select an existing All product as the master inventory.")
+        if master_id in combined.duplicate_masters:
+            raise HTTPException(409, DUPLICATE_ALLOCATION)
         combined.validate_allocation(new_product, proposed)
-        return InventoryWrite([insert_document("products", data)], None)
+        document = dict(data)
+        if master_id != str(data["_id"]):
+            master = combined.products[master_id]
+            document.update({field: master[field] for field in SHARED_PRODUCT_FIELDS if field in master})
+            document["priceOverride"] = document.get("price") != master.get("price")
+        return InventoryWrite([insert_document("products", document)], document)
 
-    await change_inventory(db, plan)
+    return await change_inventory(db, plan)
+
+
+async def inventory_with_location(inventory: Inventory, candidate: dict) -> Inventory:
+    addresses = inventory.addresses
+    if (reference := address_reference(candidate)) and reference not in addresses:
+        addresses = {**addresses, **await linked_addresses(db, [candidate])}
+    return Inventory([
+        *[product for product in inventory.products.values() if product["_id"] != candidate["_id"]], candidate,
+    ], addresses)
+
+
+def validate_location(product: dict, inventory: Inventory) -> None:
+    if reference := address_reference(product):
+        address = inventory.addresses.get(reference)
+        if address is None:
+            raise HTTPException(422, "Enter an existing delivery address ID.")
+        if location_rank(product, {**address, "addressId": reference}) is None:
+            raise HTTPException(422, "The delivery address does not match this product location.")
+    elif first_text(product, "serviceAddress") and (
+        location_state(product) in {"", "all"} or first_text(product, "city", "serviceCity").casefold() in {"", "all"}
+    ):
+        raise HTTPException(422, "Enter the state and city for this service address.")
 
 
 @router.post("", dependencies=[Depends(require_product_admin)])
@@ -259,7 +296,7 @@ async def create_product(product: ProductCreate, changes: PhotoChanges = Depends
     data = product.model_dump()
     data["_id"] = ObjectId()
     data["id"] = data.get("id") or f"prod_{data['_id']}"
-    await save_new_product(data)
+    data = await save_new_product(data)
     changes.notify()
     data["_id"] = str(data["_id"])
     return {"success": True, "product": data}
@@ -288,7 +325,7 @@ async def create_product_with_photo(
     inherited = {}
     try:
         family = product_family(data)
-        if family and not is_all_locations(data):
+        if family and not is_allocation_master(data):
             inherited = await get_global_photos(db.products)
             shared = inherited.get(family)
             if shared and (photo[0] or photo[1]):
@@ -296,7 +333,7 @@ async def create_product_with_photo(
             elif shared:
                 data.pop("photoUpdatedAt")
                 data.pop("photoRevision")
-        await save_new_product(data)
+        data = await save_new_product(data)
     except PyMongoError as error:
         logger.exception("MongoDB could not add product %s", document_id)
         raise HTTPException(503, "MongoDB could not add the product. Please try again.") from error
@@ -333,10 +370,10 @@ async def update_product_photo(
     unset = {"image": ""}
     if "photoData" not in fields:
         unset["photoData"] = ""
-    global_update = is_all_locations(product)
+    manages_allocations = is_allocation_master(product)
     affected = []
     try:
-        if global_update:
+        if manages_allocations:
             keys = global_product_keys(product)
             affected = [
                 variant async for variant in db.products.find({"_id": {"$ne": product["_id"]}, **ACTIVE_PRODUCTS}, PHOTO_LOOKUP_FIELDS)
@@ -360,8 +397,8 @@ async def update_product_photo(
     if not updated:
         raise HTTPException(404, "Product not found")
     changes.notify()
-    if global_update:
-        # The All document owns the shared image. Its single write updates every
+    if manages_allocations:
+        # The master document owns the shared image. Its single write updates every
         # linked location's effective photo without rewriting location records.
         photos = [photo_summary({
             **variant, "imageUrl": updated["imageUrl"], "photoUpdatedAt": updated["photoUpdatedAt"],
@@ -377,14 +414,24 @@ async def update_product_photo(
 PRODUCT_EDITABLE_FIELDS = {
     "name", "title", "price", "stock", "availability", "description", "emoji", "categoryId", "categoryName",
     "city", "serviceCity", "serviceArea", "addressId", "state", "stateName", "stateId",
-    "tags", "rating", "label", "updatedAt",
+    "serviceAddress", "postalCode", "tags", "rating", "label", "updatedAt",
 }
-LOCATION_EDIT_FIELDS = {"city", "serviceCity", "serviceArea", "addressId", "state", "stateName", "stateId"}
+LOCATION_EDIT_FIELDS = {
+    "city", "serviceCity", "serviceArea", "addressId", "state", "stateName", "stateId", "serviceAddress", "postalCode",
+}
+Availability = Literal["available", "out_of_stock"]
 
 
 class AllocationChange(BaseModel):
     stock: StrictInt
     expectedStock: StrictInt
+    availability: Availability | None = None
+    expectedAvailability: str | None = None
+
+
+class AddressAllocationChange(AllocationChange):
+    availability: Availability
+    expectedAvailability: str
 
 
 class InventoryAllocationUpdate(BaseModel):
@@ -399,27 +446,36 @@ STALE_ALLOCATIONS = "Stock changed while editing. Reopen the allocations and try
 
 def allocation_master(inventory: Inventory, product_id: str) -> dict:
     master = inventory.find(product_id)
-    if not master or not is_all_locations(master):
-        raise HTTPException(404, "All inventory not found.")
-    if inventory.master_ids[str(master["_id"])] is None:
+    if not master:
+        raise HTTPException(404, "Master inventory not found.")
+    key = str(master["_id"])
+    if inventory.master_ids[key] is None:
         raise HTTPException(409, "Master inventory is ambiguous.")
+    if inventory.master_ids[key] != key:
+        raise HTTPException(404, "Master inventory not found.")
     return master
 
 
 @router.get("/{product_id}/allocations", dependencies=[Depends(require_product_admin)])
 async def get_allocations(product_id: str, response: Response):
     response.headers["Cache-Control"] = "no-store"
-    _, inventory = await inventory_snapshot(db)
-    master = allocation_master(inventory, product_id)
-    master_id = str(master["_id"])
-    locations = sorted(inventory.locations[master_id], key=lambda location: (location_label(location).casefold(), str(location["_id"])))
-    return {
-        "masterId": master_id, "totalStock": stock_value(master),
-        "locations": [
-            {"id": str(location["_id"]), "label": location_label(location), "stock": stock_value(location)}
-            for location in locations
-        ],
-    }
+    _, inventory = await inventory_snapshot(db, fields=PUBLIC_PRODUCT_FIELDS)
+    return allocation_inventory(inventory, allocation_master(inventory, product_id))
+
+
+def allocation_values(location: dict, update: AllocationChange) -> dict:
+    current_stock = stock_value(location)
+    current_availability = location.get("availability") or "available"
+    if (update.expectedStock != current_stock or
+            (update.availability is not None and update.expectedAvailability != current_availability)):
+        raise HTTPException(409, STALE_ALLOCATIONS)
+    proposed = validate_stock(update.stock)
+    values = {}
+    if proposed != current_stock or not is_whole_stock(location.get("stock", 0)):
+        values["stock"] = proposed
+    if update.availability is not None and update.availability != current_availability:
+        values["availability"] = update.availability
+    return values
 
 
 @router.put("/{product_id}/allocations", dependencies=[Depends(require_product_admin)])
@@ -428,7 +484,8 @@ async def update_allocations(product_id: str, update: InventoryAllocationUpdate 
     async def plan(inventory):
         master = allocation_master(inventory, product_id)
         master_id = str(master["_id"])
-        locations = {str(p["_id"]): p for p in inventory.locations[master_id]}
+        standalone = not is_allocation_master(master)
+        locations = {str(p["_id"]): p for p in editable_locations(inventory, master)}
         current_total = stock_value(master)
         total_stock = current_total
         if isinstance(update, InventoryAllocationUpdate):
@@ -439,26 +496,64 @@ async def update_allocations(product_id: str, update: InventoryAllocationUpdate 
         else:
             allocations = update
         if any(key not in locations for key in allocations):
-            raise HTTPException(422, "These locations must belong to the selected All product.")
-        allocated = inventory.allocated.get(master_id, 0)
+            raise HTTPException(422, "These locations must belong to the selected product.")
+        allocated = current_total if standalone else inventory.allocated.get(master_id, 0)
         writes = []
         for key, allocation in allocations.items():
             location = locations[key]
-            current = stock_value(location)
-            if allocation.expectedStock != current:
-                raise HTTPException(409, STALE_ALLOCATIONS)
-            proposed = validate_stock(allocation.stock)
-            allocated += proposed - current
-            if proposed != current or not is_whole_stock(location.get("stock", 0)):
-                writes.append(update_document("products", location["_id"], {"stock": proposed}))
+            values = allocation_values(location, allocation)
+            allocated += allocation.stock - stock_value(location)
+            if values:
+                writes.append(update_document("products", location["_id"], values))
         if allocated > total_stock:
             raise HTTPException(409, ALLOCATION_LIMIT_ERROR)
-        if isinstance(update, InventoryAllocationUpdate) and (
+        if standalone and allocated != total_stock:
+            if await has_pending_deduction(master["_id"]):
+                raise HTTPException(409, "Finish open orders before separating allocated stock for this product.")
+            location_values = writes[0]["set"] if writes else {}
+            location = allocation_record({**master, **location_values}, master, allocated)
+            writes = [
+                update_document("products", master["_id"], {
+                    "stock": total_stock, "availability": "available", "addressAllocationMaster": True,
+                }),
+                insert_document("products", location),
+            ]
+        elif not standalone and isinstance(update, InventoryAllocationUpdate) and (
             total_stock != current_total or not is_whole_stock(master.get("stock", 0))
         ):
             writes.append(update_document("products", master["_id"], {"stock": total_stock}))
         return InventoryWrite(writes, {
             "totalStock": total_stock, "allocatedStock": allocated, "unallocatedStock": total_stock - allocated,
+        })
+
+    result = await change_inventory(db, plan, prefer_transaction=True, fields=PUBLIC_PRODUCT_FIELDS)
+    changes.notify()
+    return {"success": True, **result}
+
+
+@router.put("/{product_id}/allocations/{location_id}", dependencies=[Depends(require_product_admin)])
+async def update_address_allocation(product_id: str, location_id: str, update: AddressAllocationChange,
+                                    changes: PhotoChanges = Depends(photo_changes)):
+    async def plan(inventory):
+        master = inventory.find(product_id)
+        location = inventory.products.get(location_id)
+        if not master or not location:
+            raise HTTPException(404, "Product allocation not found.")
+        master_id = str(master["_id"])
+        standalone = master_id == location_id and not is_allocation_master(master)
+        if (inventory.master_ids[master_id] != master_id or inventory.master_ids[location_id] != master_id
+                or (master_id == location_id and not standalone)):
+            raise HTTPException(404, "Product allocation not found.")
+        values = allocation_values(location, update)
+        allocated = update.stock
+        total = update.stock if standalone else stock_value(master)
+        if not standalone:
+            allocated += inventory.allocated.get(master_id, 0) - stock_value(location)
+            if allocated > total:
+                raise HTTPException(409, ALLOCATION_LIMIT_ERROR)
+        writes = [update_document("products", location["_id"], values)] if values else []
+        return InventoryWrite(writes, {
+            "totalStock": total, "allocatedStock": allocated, "unallocatedStock": total - allocated,
         })
 
     result = await change_inventory(db, plan, prefer_transaction=True)
@@ -483,6 +578,9 @@ async def update_product(product_id: str, updates: dict, changes: PhotoChanges =
         raise HTTPException(422, "Only editable product details can be updated here.")
     if "stock" in updates:
         validate_stock(updates["stock"])
+    if "postalCode" in updates and (not isinstance(updates["postalCode"], str)
+                                    or not re.fullmatch(r"(?:[0-9]{6})?", updates["postalCode"])):
+        raise HTTPException(422, "Enter a six-digit PIN code.")
 
     async def plan(inventory):
         product = inventory.find(product_id)
@@ -490,6 +588,10 @@ async def update_product(product_id: str, updates: dict, changes: PhotoChanges =
             raise HTTPException(404, "Product not found")
         key = str(product["_id"])
         values = dict(updates)
+        if "title" in values:
+            values["name"] = values["title"]
+        elif "name" in values:
+            values["title"] = values["name"]
         moved = any(
             field in updates and identifier(updates[field]) != identifier(product.get(field))
             for field in LOCATION_EDIT_FIELDS
@@ -499,6 +601,8 @@ async def update_product(product_id: str, updates: dict, changes: PhotoChanges =
             raise HTTPException(409, "Stock changed while editing. Reopen the product and try again.")
         proposed = updates.get("stock", old_stock)
         if moved:
+            if product.get("addressAllocationMaster") and inventory.locations[key]:
+                raise HTTPException(409, "Remove linked locations before changing their master location.")
             if await has_pending_deduction(product["_id"]):
                 raise HTTPException(409, "Finish open orders before changing this stock location.")
             master_id = inventory.master_ids[key]
@@ -506,14 +610,33 @@ async def update_product(product_id: str, updates: dict, changes: PhotoChanges =
                 master = inventory.products[master_id]
                 values["parentProductId"] = master.get("id") or master_id
             candidate = {**product, **values, "stock": proposed}
-            combined = Inventory([row for row in inventory.products.values() if str(row["_id"]) != key] + [candidate])
-            if inventory.locations[key] and not is_all_locations(candidate):
-                raise HTTPException(409, "Keep an All product for the allocated locations.")
+            combined = await inventory_with_location(inventory, candidate)
+            reference = address_reference(candidate)
+            if not reference or "addressId" in updates or reference in combined.addresses:
+                validate_location(candidate, combined)
+            if inventory.locations[key] and not is_allocation_master(candidate):
+                raise HTTPException(409, "Keep a master product for the allocated locations.")
             if combined.summary(candidate)["needsCorrection"]:
                 raise HTTPException(409, combined.summary(candidate)["issue"])
         elif "stock" in updates and proposed != old_stock:
             inventory.validate_allocation(product, proposed)
-        return InventoryWrite([update_document("products", product["_id"], values)], product["_id"])
+        master_id = inventory.master_ids[key]
+        if "price" in values and master_id and master_id != key:
+            values["priceOverride"] = values["price"] != inventory.products[master_id].get("price")
+        writes = [update_document("products", product["_id"], values)]
+        if master_id == key and is_allocation_master(product):
+            shared = {field: values[field] for field in SHARED_PRODUCT_FIELDS if field in values}
+            for location in inventory.locations[key]:
+                synced = dict(shared)
+                if "price" in values:
+                    override = location.get("priceOverride", location.get("price") not in (None, product.get("price")))
+                    if override:
+                        synced["priceOverride"] = True
+                    else:
+                        synced["price"] = values["price"]
+                if synced:
+                    writes.append(update_document("products", location["_id"], synced))
+        return InventoryWrite(writes, product["_id"])
 
     document_id = await change_inventory(db, plan)
     changes.notify()
@@ -529,7 +652,7 @@ async def delete_product(product_id: str, changes: PhotoChanges = Depends(photo_
         if not product:
             raise HTTPException(404, "Product not found")
         if inventory.locations[str(product["_id"])]:
-            raise HTTPException(409, "Remove linked locations before deleting their All product.")
+            raise HTTPException(409, "Remove linked locations before deleting their master product.")
         if await has_pending_deduction(product["_id"]):
             raise HTTPException(409, "Finish open orders before deleting this product.")
         return InventoryWrite([update_document("products", product["_id"], {"inventoryDeleted": True})], None)

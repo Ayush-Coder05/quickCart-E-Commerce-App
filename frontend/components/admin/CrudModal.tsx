@@ -384,6 +384,8 @@ export function CrudModal({
                       {f.options.map((opt) => (
                         <Pressable
                           key={opt.value}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: form[f.key] === opt.value }}
                           onPress={() => set(f.key, opt.value)}
                           disabled={busy}
                           style={[
@@ -466,7 +468,7 @@ const styles = StyleSheet.create({
     flexDirection: "row", alignItems: "center", justifyContent: "space-between",
     padding: 20, borderBottomWidth: 1, borderBottomColor: colors.canvas,
   },
-  sheetTitle:    { fontSize: 17, fontWeight: "800", color: colors.ink },
+  sheetTitle:    { flexShrink: 1, fontSize: 17, fontWeight: "800", color: colors.ink },
   closeBtn:      { padding: 4 },
   body:          { padding: 20, gap: 0 },
 

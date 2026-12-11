@@ -10,7 +10,8 @@ from utils.inventory import (
     Inventory, InventoryWrite, change_inventory, insert_document, inventory_snapshot, is_whole_stock,
     stock_value, update_document,
 )
-from utils.product_families import identifier, is_all_locations
+from utils.inventory_locations import inline_address, postal_code, street_address
+from utils.product_families import identifier, is_allocation_master
 
 Distribution = Literal["proportional", "equal"]
 
@@ -29,11 +30,20 @@ def allocate_units(total: int, weights: list[int]) -> list[int]:
     return units
 
 
-def location_label(product: dict) -> str:
+def location_label(product: dict, address: dict | None = None) -> str:
     state = identifier(product.get("stateName") or product.get("state") or product.get("stateId"))
-    parts = [state, identifier(product.get("city") or product.get("serviceCity")),
-             identifier(product.get("serviceArea") or product.get("serviceAreaId")), identifier(product.get("addressId"))]
-    return " · ".join(filter(None, parts)) or identifier(product.get("id")) or str(product["_id"])
+    city = identifier(product.get("city") or product.get("serviceCity"))
+    area = identifier(product.get("serviceArea") or product.get("serviceAreaId"))
+    source = address or inline_address(product)
+    street = street_address(source)
+    if street:
+        state = identifier(source.get("stateName") or source.get("state")) or state
+        city = identifier(source.get("city") or source.get("serviceCity")) or city
+        pin = postal_code(source) or postal_code(product)
+        parts = [state, city, street, f"PIN {pin}" if pin else ""]
+    else:
+        parts = [state, city, area, identifier(product.get("addressId"))]
+    return " · ".join(filter(None, parts)) or "Stock location"
 
 
 def correction_plan(inventory: Inventory, mode: Distribution, master_id: str | None) -> dict:
@@ -41,11 +51,11 @@ def correction_plan(inventory: Inventory, mode: Distribution, master_id: str | N
         raise HTTPException(422, "Select a master product to distribute its stock equally.")
     if master_id:
         master = inventory.find(master_id)
-        if not master or not is_all_locations(master):
+        if not master or not is_allocation_master(master):
             raise HTTPException(404, "Master inventory not found.")
         masters = [master]
     else:
-        masters = [product for product in inventory.products.values() if is_all_locations(product)]
+        masters = [product for product in inventory.products.values() if is_allocation_master(product)]
 
     groups = []
     unrepairable = 0
@@ -54,7 +64,7 @@ def correction_plan(inventory: Inventory, mode: Distribution, master_id: str | N
         total = stock_value(master)
         locations = sorted(inventory.locations.get(key, []), key=lambda row: (location_label(row).casefold(), str(row["_id"])))
         before = [stock_value(location) for location in locations]
-        needs_manual = inventory.master_ids[key] != key or any(
+        needs_manual = inventory.master_ids[key] != key or key in inventory.duplicate_masters or any(
             not is_whole_stock(row.get("stock", 0)) or stock_value(row) < 0 for row in (master, *locations)
         )
         if needs_manual:

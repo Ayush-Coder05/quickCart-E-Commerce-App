@@ -10,11 +10,15 @@ from bson import ObjectId
 
 from config.database import db, serialize_mongo
 from utils.inventory import (
-    ACTIVE_PRODUCTS, InventoryWrite, change_inventory, enabled_for_sale, insert_document, inventory_snapshot,
-    settle_inventory, stock_value, update_document,
+    ACTIVE_PRODUCTS, Inventory, InventoryWrite, change_inventory, enabled_for_sale, insert_document,
+    inventory_snapshot, location_rank, settle_inventory, stock_value, update_document,
 )
-from utils.product_families import is_all_locations
-from utils.product_photos import PHOTO_LOOKUP_FIELDS, PUBLIC_PRODUCT_FIELDS, apply_effective_photos, get_global_photos
+from utils.inventory_allocations import allocation_inventory, editable_locations
+from utils.inventory_locations import address_reference, first_text, inline_address, postal_code, street_address
+from utils.product_families import is_allocation_master
+from utils.product_photos import (
+    PHOTO_LOOKUP_FIELDS, PUBLIC_PRODUCT_FIELDS, apply_effective_photos, get_global_photos, index_global_photos,
+)
 from utils.security import get_current_user, get_current_user_optional
 
 router = APIRouter(prefix="/api/orders", tags=["orders"])
@@ -63,10 +67,12 @@ def notify_catalogue(request: Request) -> None:
 
 async def delivery_address(owner: str, address_id: str) -> dict:
     query = {"_id": ObjectId(address_id)} if ObjectId.is_valid(address_id) else {"id": address_id}
-    address = await db.addresses.find_one({"userId": owner, **query}, {"userId": 0, "_id": 0})
+    address = await db.addresses.find_one({"userId": owner, **query}, {"userId": 0})
     if address is None:
         raise HTTPException(404, "Delivery address not found.")
-    return {**address, "id": address_id}
+    document_id = str(address.pop("_id"))
+    alias = address.get("id") if address_id == document_id else document_id
+    return {**address, "id": address_id, "addressId": alias or document_id}
 
 
 @router.get("/stock")
@@ -204,7 +210,7 @@ async def get_order_stats(admin: dict = Depends(require_dashboard_admin)):
     available_items = {
         inventory.master_ids[product_id]
         for product_id, product in inventory.products.items()
-        if not is_all_locations(product) and inventory.can_sell(product)
+        if not is_allocation_master(product) and inventory.can_sell(product)
     } - {None}
     total_inventory = sum(
         stock_value(product) for key, product in inventory.products.items() if inventory.master_ids[key] == key
@@ -224,12 +230,69 @@ async def get_order_stats(admin: dict = Depends(require_dashboard_admin)):
         "lowStockItems": serialize_mongo(low_stock_items),
     }
 
+def available_address(inventory: Inventory, location: dict) -> dict | None:
+    reference = address_reference(location)
+    address = inventory.addresses.get(reference) if reference else inline_address(location)
+    if address is None or address.get("active") is False or not inventory.can_sell(location):
+        return None
+    if reference and location_rank(location, {**address, "addressId": reference}) is None:
+        return None
+    state = first_text(address, "stateName", "state") or first_text(location, "stateName", "state")
+    city = first_text(address, "city", "serviceCity") or first_text(location, "city", "serviceCity")
+    street = street_address(address)
+    if not street or not city or not state:
+        return None
+    return {
+        "id": str(location["_id"]), "state": state, "city": city,
+        "serviceAddress": ", ".join(filter(None, (street, first_text(address, "landmark")))),
+        "postalCode": postal_code(address) or postal_code(location),
+        "stock": stock_value(location), "availability": "available",
+    }
+
+
+def grouped_products(inventory: Inventory) -> list[dict]:
+    products = []
+    for key, master in inventory.products.items():
+        master_id = inventory.master_ids[key]
+        if master_id is not None and master_id != key:
+            continue
+        row = dict(master)
+        manages_allocations = is_allocation_master(master)
+        allocations = editable_locations(inventory, master)
+        addresses = [address for location in allocations if (address := available_address(inventory, location))]
+        addresses.sort(key=lambda address: (
+            address["city"].casefold(), address["state"].casefold(), address["serviceAddress"].casefold(), address["id"],
+        ))
+        summary = inventory.summary(master)
+        if not manages_allocations and master_id == key:
+            summary.update(allocatedStock=stock_value(master), unallocatedStock=0)
+        row.update(
+            inventory=summary, availableAddresses=addresses,
+            allocationInventory=allocation_inventory(inventory, master) if master_id == key else None,
+            allocationCount=len(allocations) if manages_allocations else 0,
+            locationSearch=[first_text(location, field) for location in allocations
+                            for field in ("title", "name", "stateName", "state", "city", "serviceCity") if location.get(field)],
+            configuredAvailability=master.get("availability") or "available",
+            availability=("unavailable" if not enabled_for_sale(master) else
+                          "available" if any(inventory.can_sell(location) for location in allocations) else "out_of_stock"),
+        )
+        products.append(row)
+    apply_effective_photos(products, index_global_photos(list(inventory.products.values())))
+    return products
+
+
 @router.get("/stats/{metric}")
 async def get_dashboard_details(
     metric: Literal["users", "orders", "revenue", "available", "active"],
+    response: Response,
     admin: dict = Depends(require_dashboard_admin),
     status: OrderStatus | None = None,
+    grouped: bool = False,
 ):
+    if metric == "available" and grouped:
+        response.headers["Cache-Control"] = "no-store"
+        _, inventory = await inventory_snapshot(db, fields=PUBLIC_PRODUCT_FIELDS)
+        return {"success": True, "products": serialize_mongo(grouped_products(inventory))}
     await settle_inventory(db)
     if metric == "users":
         fields = {"fullName": 1, "name": 1, "email": 1, "mobile": 1, "role": 1, "createdAt": 1}

@@ -11,7 +11,7 @@ export function useAdminQuery<T extends { success: boolean }>(endpoint: string, 
   const [refreshing, setRefreshing] = useState(false);
   const request = useRef<AbortController | null>(null);
 
-  const reload = useCallback(async (pullToRefresh = false) => {
+  const reloadData = useCallback(async (pullToRefresh = false) => {
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
@@ -21,7 +21,10 @@ export function useAdminQuery<T extends { success: boolean }>(endpoint: string, 
     try {
       const data = await api.get<T>(endpoint, controller.signal);
       if (!data.success) throw new Error("Invalid admin response");
-      if (request.current === controller) setResult({ endpoint, data, failed: false });
+      if (request.current === controller) {
+        setResult({ endpoint, data, failed: false });
+        return data;
+      }
     } catch (error) {
       if (request.current === controller) {
         const status = (error as { status?: number } | null)?.status;
@@ -41,6 +44,10 @@ export function useAdminQuery<T extends { success: boolean }>(endpoint: string, 
     }
   }, [endpoint]);
 
+  const reload = useCallback(async (pullToRefresh = false) => {
+    await reloadData(pullToRefresh);
+  }, [reloadData]);
+
   useFocusEffect(useCallback(() => {
     void reload();
     const interval = setInterval(() => {
@@ -53,8 +60,9 @@ export function useAdminQuery<T extends { success: boolean }>(endpoint: string, 
       request.current = null;
       ongoingRequest?.abort();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- A new stock revision refreshes the focused screen.
   }, [reload, revision]));
 
   const current = result?.endpoint === endpoint ? result : null;
-  return { data: current?.data ?? null, failed: current?.failed ?? false, loading: !current, refreshing, reload };
+  return { data: current?.data ?? null, failed: current?.failed ?? false, loading: !current, refreshing, reload, reloadData };
 }

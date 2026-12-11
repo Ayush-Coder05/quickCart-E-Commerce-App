@@ -56,9 +56,16 @@ interface Product {
   serviceCity:  string;
   serviceArea: string;
   addressId: string;
+  serviceAddress: string;
+  postalCode: string;
+  availableAddresses: ProductAddress[];
+  allocationInventory: AllocationInventory | null;
+  allocationCount: number;
+  locationSearch: string[];
   inventory?: {
     masterId: string | null;
     isGlobal: boolean;
+    isAllocationMaster: boolean;
     totalStock: number | null;
     allocatedStock: number;
     unallocatedStock: number | null;
@@ -67,6 +74,13 @@ interface Product {
   };
   createdAt?:   any;
   updatedAt?:   any;
+}
+
+interface ProductAddress {
+  state: string;
+  city: string;
+  serviceAddress: string;
+  postalCode: string;
 }
 
 interface InventoryPreview {
@@ -91,8 +105,14 @@ const ALLOCATION_LIMIT_ERROR = "Allocations exceed the total stock. Increase tot
 interface AllocationInventory {
   masterId: string;
   totalStock: number;
-  locations: { id: string; label: string; stock: number }[];
+  locations: { id: string; label: string; stock: number; availability: string }[];
+  states: string[];
 }
+
+const AVAILABILITY_OPTIONS = [
+  { label: "Available", value: "available" },
+  { label: "Disabled", value: "out_of_stock" },
+];
 
 const FIELDS: FieldDef[] = [
   { key: "state",        label: "State Name",         type: "text",      placeholder: "e.g. Uttar Pradesh", required: true },
@@ -105,15 +125,16 @@ const FIELDS: FieldDef[] = [
   { key: "stock",        label: "Stock Qty",          type: "number",    placeholder: "e.g. 100",           required: true, keyboardType: "numeric" },
   {
     key: "availability", label: "Availability", type: "select", required: true,
-    options: [
-      { label: "Available",    value: "available"   },
-      { label: "Disabled",    value: "out_of_stock" },
-    ],
+    options: AVAILABILITY_OPTIONS,
   },
   { key: "serviceCity", label: "Service City", type: "text", placeholder: "e.g. Varanasi" },
   { key: "serviceArea", label: "Service area or PIN", type: "text", placeholder: "Optional" },
+  { key: "serviceAddress", label: "Service Address", type: "multiline", placeholder: "House or building and street" },
+  { key: "postalCode", label: "PIN Code", type: "text", keyboardType: "numeric", placeholder: "Optional" },
   { key: "addressId", label: "Delivery address ID", type: "text", placeholder: "Optional address-specific allocation" },
 ];
+
+const LOCATION_FIELDS = new Set(["state", "serviceCity", "serviceArea", "serviceAddress", "postalCode", "addressId"]);
 
 function parseStock(value: unknown) {
   const text = String(value ?? "").trim();
@@ -145,6 +166,7 @@ export default function ProductsScreen() {
   const [editItem,    setEditItem]    = useState<Product | null>(null);
   const [saving,      setSaving]      = useState(false);
   const [submitError, setSubmitError] = useState("");
+  const [expandedProducts, setExpandedProducts] = useState<Set<string>>(() => new Set());
   const [allocationEdit, setAllocationEdit] = useState<AllocationInventory | null>(null);
   const [allocationLoading, setAllocationLoading] = useState(false);
   const [preview, setPreview] = useState<InventoryPreview | null>(null);
@@ -154,9 +176,9 @@ export default function ProductsScreen() {
   const [correctionSuccess, setCorrectionSuccess] = useState("");
   const stockRevision = useStockRevision();
 
-  const { data, failed, loading, refreshing, reload: fetchProducts } = useAdminQuery<{
+  const { data, failed, loading, refreshing, reload: fetchProducts, reloadData } = useAdminQuery<{
     success: boolean; products: any[];
-  }>("/api/orders/stats/available", stockRevision);
+  }>(`/api/orders/stats/available${availableOnly ? "?grouped=true" : ""}`, stockRevision);
   const photos = useProductPhotos();
   const products = useMemo(() => (data?.products ?? []).map((product): Product => ({
     id: product.id || product._id,
@@ -176,14 +198,27 @@ export default function ProductsScreen() {
     serviceCity: product.city || product.serviceCity || "",
     serviceArea: product.serviceArea || "",
     addressId: product.addressId || "",
+    serviceAddress: typeof product.serviceAddress === "string" ? product.serviceAddress : "",
+    postalCode: String(product.postalCode || ""),
+    availableAddresses: product.availableAddresses ?? [],
+    allocationInventory: product.allocationInventory ?? null,
+    allocationCount: product.allocationCount ?? 0,
+    locationSearch: product.locationSearch ?? [],
     createdAt: product.createdAt,
     updatedAt: photos.get(product.id || product._id)?.updatedAt ?? product.photoUpdatedAt ?? product.updatedAt,
   })).sort((a, b) => a.state.localeCompare(b.state) || a.name.localeCompare(b.name)), [data, photos]);
   const query = search.trim().toLowerCase();
-  const filtered = query ? products.filter((product) => (
-    product.name.toLowerCase().includes(query) || product.state.toLowerCase().includes(query) ||
-    product.serviceCity.toLowerCase().includes(query)
-  )) : products;
+  const filtered = query ? products.filter((product) => [
+    product.name, product.state, product.serviceCity, ...(product.allocationInventory?.states ?? []), ...product.locationSearch,
+    ...product.availableAddresses.flatMap(({ state, city, serviceAddress, postalCode }) => [state, city, serviceAddress, postalCode]),
+  ].some((value) => value.toLowerCase().includes(query))) : products;
+
+  const toggleProduct = (id: string) => setExpandedProducts((current) => {
+    const next = new Set(current);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    return next;
+  });
 
   const openAdd = () => {
     setSubmitError("");
@@ -217,6 +252,11 @@ export default function ProductsScreen() {
       const stateId = state.toLowerCase().replace(/&/g, "and").replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
       const name    = String(data.name ?? "").trim();
       const city    = String(data.serviceCity ?? "").trim();
+      const postalCode = String(data.postalCode ?? "").trim();
+      if (postalCode && !/^\d{6}$/.test(postalCode)) {
+        setSubmitError("Enter a six-digit PIN code.");
+        return;
+      }
 
       const productData = {
         title:        name,
@@ -229,6 +269,8 @@ export default function ProductsScreen() {
         availability: String(data.availability ?? "available"),
         serviceCity:  city,
         serviceArea:  String(data.serviceArea ?? "").trim(),
+        serviceAddress: String(data.serviceAddress ?? "").trim(),
+        postalCode,
         addressId:    String(data.addressId ?? "").trim(),
         city:         city,
         stateName:    state,
@@ -248,6 +290,8 @@ export default function ProductsScreen() {
           ...(changed("availability") ? { availability: productData.availability } : {}),
           ...(changed("serviceCity") ? { serviceCity: city, city } : {}),
           ...(changed("serviceArea") ? { serviceArea: productData.serviceArea } : {}),
+          ...(changed("serviceAddress") ? { serviceAddress: productData.serviceAddress } : {}),
+          ...(changed("postalCode") ? { postalCode: productData.postalCode } : {}),
           ...(changed("addressId") ? { addressId: productData.addressId } : {}),
           ...(changed("state") ? { stateName: state, stateId } : {}),
           ...(stock !== editItem.stock ? { stock, expectedStock: editItem.stock } : {}),
@@ -287,7 +331,10 @@ export default function ProductsScreen() {
   };
 
   const masters = products.filter((product) => product.inventory?.isGlobal && product.inventory.masterId);
-  const editFields: FieldDef[] = editItem ? FIELDS : [
+  const hideLocationFields = editItem?.inventory?.isAllocationMaster && (availableOnly || !editItem.inventory.isGlobal);
+  const editFields: FieldDef[] = editItem ? (
+    hideLocationFields ? FIELDS.filter(({ key }) => !LOCATION_FIELDS.has(key)) : FIELDS
+  ) : [
     ...FIELDS,
     {
       key: "parentProductId", label: "Master inventory for a location", type: "select",
@@ -303,7 +350,11 @@ export default function ProductsScreen() {
     setCorrectionSuccess("");
     setSubmitError("");
     try {
-      setAllocationEdit(await api.get<AllocationInventory>(`/api/products/${encodeURIComponent(masterId)}/allocations`));
+      const allocations = availableOnly
+        ? (await reloadData())?.products.find((product) => (product._id || product.id) === masterId)?.allocationInventory
+        : await api.get<AllocationInventory>(`/api/products/${encodeURIComponent(masterId)}/allocations`);
+      if (allocations?.masterId !== masterId) throw new Error("Could not load the stock allocations.");
+      setAllocationEdit(allocations);
     } catch (error) {
       setCorrectionError(error instanceof Error ? error.message : "Could not load the stock allocations.");
     } finally {
@@ -316,9 +367,14 @@ export default function ProductsScreen() {
     setSubmitError("");
     setSaving(true);
     try {
-      const allocations = Object.fromEntries(allocationEdit.locations.map(({ id, stock }) => (
-        [id, { stock: stockAmount(values[`location:${id}`]), expectedStock: stock }]
-      )));
+      const allocations = Object.fromEntries(allocationEdit.locations.map(({ id, stock, availability }) => {
+        const nextAvailability = values[`availability:${id}`];
+        const configured = availability === "available" ? "available" : "out_of_stock";
+        return [id, {
+          stock: stockAmount(values[`location:${id}`]), expectedStock: stock,
+          ...(nextAvailability !== configured ? { availability: nextAvailability, expectedAvailability: availability } : {}),
+        }];
+      }));
       await api.put(`/api/products/${encodeURIComponent(allocationEdit.masterId)}/allocations`, {
         totalStock: stockAmount(values.totalStock), expectedTotalStock: allocationEdit.totalStock, allocations,
       });
@@ -379,7 +435,7 @@ export default function ProductsScreen() {
         style: "destructive",
         onPress: async () => {
           try {
-            await api.delete(`/api/products/${p.id}`);
+            await api.delete(`/api/products/${encodeURIComponent(p.documentId)}`);
             await fetchProducts();
             Alert.alert("Success", "Product deleted successfully.");
           } catch (err: any) {
@@ -391,6 +447,10 @@ export default function ProductsScreen() {
   };
 
   const renderItem = ({ item }: { item: Product }) => {
+    const expanded = expandedProducts.has(item.documentId);
+    const allocations = allocationEdit?.masterId === item.documentId ? allocationEdit : item.allocationInventory;
+    const states = allocations?.states ?? [];
+    const stateCountLabel = `${states.length} ${states.length === 1 ? "State / UT" : "States / UTs"}`;
     const badge = item.availability === "available"
       ? { label: "Available", color: colors.primaryDark, backgroundColor: colors.primarySoft }
       : item.availability === "out_of_stock"
@@ -401,31 +461,59 @@ export default function ProductsScreen() {
       <View style={styles.thumbBox}>
         <ProductImage uri={item.imageUrl} updatedAt={item.updatedAt} label={item.name} iconSize={23} />
       </View>
-      <View style={{ flex: 1 }}>
-        <Text style={styles.cardName} numberOfLines={1}>{item.name}</Text>
-        <Text style={styles.cardMeta}>{item.state}  -  {item.serviceCity || "-"}</Text>
-        {item.inventory?.isGlobal ? (
+      <View style={styles.cardBody}>
+        <View style={styles.cardHeader}>
+          <Text style={[styles.cardName, styles.cardTitle]} numberOfLines={2}>{item.name}</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel={`Edit ${item.name}`}
+            onPress={() => openEdit(item)} style={styles.actionBtn}>
+            <Ionicons name="create-outline" size={18} color={PRIMARY} />
+          </Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={`Delete ${item.name}`}
+            onPress={() => handleDelete(item)} style={styles.actionBtn}>
+            <Ionicons name="trash-outline" size={18} color={colors.danger} />
+          </Pressable>
+        </View>
+        {availableOnly ? (
+          <Pressable accessibilityRole="button" accessibilityState={{ expanded }} aria-expanded={expanded}
+            accessibilityLabel={`All, ${stateCountLabel}, ${item.name}`}
+            onPress={() => toggleProduct(item.documentId)} style={styles.folder}>
+            <Ionicons name={expanded ? "folder-open-outline" : "folder-outline"} size={17} color={PRIMARY} />
+            <Text style={styles.folderLabel}>All</Text>
+            <Text style={styles.folderCount}>{stateCountLabel}</Text>
+            <Ionicons name={expanded ? "chevron-up" : "chevron-down"} size={15} color={colors.ink} />
+          </Pressable>
+        ) : <Text style={styles.cardMeta}>{[item.state, item.serviceCity].filter(Boolean).join(" · ")}</Text>}
+        {availableOnly || item.inventory?.isAllocationMaster ? (
           <>
-            <Text style={styles.cardMeta}>Total Stock: {item.stock}  ·  {formatRupees(item.price)}</Text>
-            <Text style={styles.cardMeta}>Allocated Stock: {item.inventory.allocatedStock}</Text>
-            <Text style={styles.cardMeta}>Unallocated Stock: {item.inventory.unallocatedStock ?? "—"}</Text>
-            {item.inventory.masterId === item.documentId && (
-              <>
-                <Pressable accessibilityRole="button" disabled={allocationLoading || previewLoading}
-                  onPress={() => void openAllocations(item.documentId)}>
-                  <Text style={styles.stockAction}>Edit allocations</Text>
-                </Pressable>
-                {products.some((location) => location.documentId !== item.documentId && location.inventory?.masterId === item.documentId) && (
-                  <Pressable accessibilityRole="button" disabled={previewLoading || allocationLoading}
-                    onPress={() => void openInventoryPreview(item.documentId)}>
-                    <Text style={styles.stockAction}>Preview equal distribution</Text>
-                  </Pressable>
-                )}
-              </>
-            )}
+            <Text style={styles.cardMeta}>Total Stock: {item.inventory?.totalStock ?? item.stock}  ·  {formatRupees(item.price)}</Text>
+            <Text style={styles.cardMeta}>Allocated Stock: {item.inventory?.allocatedStock ?? "—"}</Text>
+            <Text style={styles.cardMeta}>Unallocated Stock: {item.inventory?.unallocatedStock ?? "—"}</Text>
           </>
         ) : (
           <Text style={styles.cardMeta}>Stock: {item.stock} / {item.inventory?.totalStock ?? "—"}  ·  {formatRupees(item.price)}</Text>
+        )}
+        {availableOnly && expanded && (
+          <View style={styles.stateList}>
+            {states.length === 0 ? <Text style={styles.cardMeta}>No states or UTs in allocations</Text> : states.map((state) => (
+              <Text key={state} style={styles.stateName}>{state}</Text>
+            ))}
+          </View>
+        )}
+        {item.inventory?.masterId === item.documentId && (
+          <>
+            <Pressable accessibilityRole="button" disabled={allocationLoading || previewLoading}
+              onPress={() => void openAllocations(item.documentId)}>
+              <Text style={styles.stockAction}>Edit allocations</Text>
+            </Pressable>
+            {(availableOnly ? item.allocationCount > 0 : products.some((location) => (
+              location.documentId !== item.documentId && location.inventory?.masterId === item.documentId
+            ))) && (
+              <Pressable accessibilityRole="button" disabled={previewLoading || allocationLoading}
+                onPress={() => void openInventoryPreview(item.documentId)}>
+                <Text style={styles.stockAction}>Preview equal distribution</Text>
+              </Pressable>
+            )}
+          </>
         )}
         {item.inventory?.needsCorrection && (
           <Text style={styles.stockIssue}>Inventory needs correction. {item.inventory.issue}</Text>
@@ -436,12 +524,6 @@ export default function ProductsScreen() {
           </Text>
         </View>
       </View>
-      <Pressable onPress={() => openEdit(item)} style={styles.actionBtn}>
-        <Ionicons name="create-outline" size={18} color={PRIMARY} />
-      </Pressable>
-      <Pressable onPress={() => handleDelete(item)} style={styles.actionBtn}>
-        <Ionicons name="trash-outline" size={18} color={colors.danger} />
-      </Pressable>
     </View>
     );
   };
@@ -480,7 +562,7 @@ export default function ProductsScreen() {
       ) : (
         <FlatList
           data={filtered}
-          keyExtractor={(i) => i.id}
+          keyExtractor={(i) => i.documentId}
           renderItem={renderItem}
           contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + 80 }]}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => fetchProducts(true)} tintColor={PRIMARY} />}
@@ -503,7 +585,8 @@ export default function ProductsScreen() {
         />
       )}
 
-      <Pressable onPress={openAdd} style={[styles.fab, { bottom: insets.bottom + 20 }]}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Add product" onPress={openAdd}
+        style={[styles.fab, { bottom: insets.bottom + 20 }]}>
         <Ionicons name="add" size={28} color="#fff" />
       </Pressable>
 
@@ -581,13 +664,17 @@ export default function ProductsScreen() {
               </View>
             );
           } },
-          ...(allocationEdit?.locations ?? []).map(({ id, label }): FieldDef => ({
-            key: `location:${id}`, label, type: "number", required: true,
-          })),
+          ...(allocationEdit?.locations ?? []).flatMap(({ id, label }): FieldDef[] => [
+            { key: `location:${id}`, label, type: "number", required: true },
+            { key: `availability:${id}`, label: `Availability · ${label}`, type: "select", options: AVAILABILITY_OPTIONS },
+          ]),
         ]}
         initial={{
           totalStock: allocationEdit?.totalStock,
           ...Object.fromEntries((allocationEdit?.locations ?? []).map(({ id, stock }) => [`location:${id}`, stock])),
+          ...Object.fromEntries((allocationEdit?.locations ?? []).map(({ id, availability }) => (
+            [`availability:${id}`, availability === "available" ? "available" : "out_of_stock"]
+          ))),
         }}
         canSave={(form) => {
           if (!allocationEdit) return false;
@@ -623,8 +710,16 @@ const styles = StyleSheet.create({
     width: 46, height: 46, borderRadius: 12, backgroundColor: colors.canvas,
     alignItems: "center", justifyContent: "center", overflow: "hidden",
   },
+  cardBody:     { flex: 1, minWidth: 0 },
+  cardHeader:   { flexDirection: "row", alignItems: "flex-start" },
   cardName:     { fontSize: 14, fontWeight: "700", color: colors.ink },
+  cardTitle:    { flex: 1, paddingTop: 6 },
   cardMeta:     { fontSize: 12, color: colors.muted, marginTop: 2 },
+  folder:       { flexDirection: "row", alignItems: "center", gap: 6, minHeight: 36, paddingVertical: 4 },
+  folderLabel:  { flex: 1, fontSize: 13, fontWeight: "700", color: colors.ink },
+  folderCount:  { flexShrink: 1, textAlign: "right", fontSize: 12, color: colors.muted },
+  stateList:    { borderLeftWidth: 1, borderLeftColor: colors.border, paddingLeft: 8, marginVertical: 6, gap: 6 },
+  stateName:    { fontSize: 13, fontWeight: "600", color: colors.ink },
   stockIssue:   { color: colors.danger, fontSize: 12, marginVertical: 4 },
   stockAction:  { color: PRIMARY, fontSize: 12, fontWeight: "700", marginTop: 5 },
   inventoryTools: { marginBottom: 12 },

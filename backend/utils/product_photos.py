@@ -6,7 +6,7 @@ from uuid import uuid4
 
 from fastapi import File, Form, HTTPException, UploadFile
 
-from utils.product_families import LOCATION_FIELDS, PRODUCT_FAMILY_FIELDS, global_product_keys, is_all_locations, product_family
+from utils.product_families import LOCATION_FIELDS, PRODUCT_FAMILY_FIELDS, global_product_keys, is_allocation_master, product_family
 
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
 IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif", "image/heic", "image/heif", "image/avif"}
@@ -76,7 +76,7 @@ def photo_revision(product: dict) -> str:
 def index_global_photos(products: list[dict]) -> dict[tuple[str, str], dict]:
     indexed = {}
     for product in products:
-        if not isinstance(product.get("photoUpdatedAt"), datetime) or not is_all_locations(product):
+        if not isinstance(product.get("photoUpdatedAt"), datetime) or not is_allocation_master(product):
             continue
         for key in global_product_keys(product):
             previous = indexed.get(key)
@@ -88,7 +88,9 @@ def index_global_photos(products: list[dict]) -> dict[tuple[str, str], dict]:
 async def get_global_photos(collection) -> dict[tuple[str, str], dict]:
     products = await collection.find({
         "photoUpdatedAt": {"$type": "date"},
-        "$or": [{field: {"$regex": r"^\s*all\s*$", "$options": "i"}} for field in LOCATION_FIELDS],
+        "$or": [{"addressAllocationMaster": True}, *(
+            {field: {"$regex": r"^\s*all\s*$", "$options": "i"}} for field in LOCATION_FIELDS
+        )],
     }, PHOTO_LOOKUP_FIELDS).to_list(length=None)
     return index_global_photos(products)
 
